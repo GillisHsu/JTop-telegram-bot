@@ -34,6 +34,7 @@ SHEET_NAME = os.environ.get("SHEET_NAME", "JTop-telegram-bot").strip()
 SUPPLIER_SHEET_NAME = os.environ.get("SUPPLIER_SHEET_NAME", "Supplier").strip()
 ONDUTY_SHEET_NAME = os.environ.get("ONDUTY_SHEET_NAME", "On-duty").strip()
 CLOUDINARY_FOLDER = os.environ.get("CLOUDINARY_FOLDER", "supplier_bot").strip().strip("/")
+CACHE_TTL_SECONDS = int(os.environ.get("CACHE_TTL_SECONDS", "60"))
 
 cloudinary.config(
     cloud_name=os.environ["CLOUDINARY_CLOUD_NAME"].strip(),
@@ -55,6 +56,7 @@ onduty_sheet = spreadsheet.worksheet(ONDUTY_SHEET_NAME)
 user_state: dict[int, dict] = {}
 supplier_cache: list[dict] = []
 onduty_cache: list[dict] = []
+last_cache_sync: float = 0.0
 
 
 # ================= 2. 雙分頁快取與工具函式 =================
@@ -81,7 +83,7 @@ def extract_public_id_from_url(url: str) -> str:
 
 
 def refresh_cache() -> None:
-    global supplier_cache, onduty_cache
+    global supplier_cache, onduty_cache, last_cache_sync
     try:
         raw_supplier = supplier_sheet.get_all_records()
         supplier_cache = [
@@ -96,6 +98,7 @@ def refresh_cache() -> None:
             for r in raw_onduty
             if str(r.get("keyword", "")).strip()
         ]
+        last_cache_sync = time.monotonic()
         print(
             f"✨ 緩存同步成功：Supplier {len(supplier_cache)} 筆 / "
             f"On-duty {len(onduty_cache)} 筆"
@@ -104,7 +107,13 @@ def refresh_cache() -> None:
         print(f"❌ 同步失敗: {e}")
 
 
+def ensure_cache_fresh(force: bool = False) -> None:
+    if force or (time.monotonic() - last_cache_sync) >= CACHE_TTL_SECONDS:
+        refresh_cache()
+
+
 def find_in_supplier_cache(name: str):
+    ensure_cache_fresh()
     target = str(name).strip().lower()
     exact = []
     partial = []
@@ -118,6 +127,7 @@ def find_in_supplier_cache(name: str):
 
 
 def find_in_onduty_cache(keyword: str):
+    ensure_cache_fresh()
     target = str(keyword).strip().lower()
     for idx, row in enumerate(onduty_cache, start=2):
         kw = str(row.get("keyword", "")).strip().lower()
@@ -129,8 +139,29 @@ def find_in_onduty_cache(keyword: str):
 def get_main_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         [
-            ["➕ 新增遊戲商", "⚙️ 進階管理"],
-            ["⛔ 終止目前流程", "🔄 刷新資料"],
+            ["新增遊戲商", "遊戲商管理"],
+            ["值班常用語管理", "終止目前流程"],
+        ],
+        resize_keyboard=True,
+    )
+
+
+def get_onduty_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        [
+            ["➕ 新增常用語", "✏️ 編輯常用語"],
+            ["🗑️ 刪除常用語", "⬅️ 返回主選單"],
+        ],
+        resize_keyboard=True,
+    )
+
+
+def get_advanced_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        [
+            ["🗑️ 刪除遊戲商", "✏️ 改名稱"],
+            ["📝 改備註", "🖼️ 換圖片"],
+            ["⬅️ 返回主選單"],
         ],
         resize_keyboard=True,
     )
@@ -139,11 +170,11 @@ def get_main_keyboard() -> ReplyKeyboardMarkup:
 # ================= 3. 說明書與通用指令 =================
 HELP_TEXT = (
     "<b>📖 機器人使用說明書</b>\n"
-    "你可以點擊下方選單按鈕操作，或直接輸入指令。\n\n"
+    "你可以點擊下方選單按鈕操作，或直接輸入指令（資料會自動定時同步）。\n\n"
     "<b>📌 通用指令</b>\n"
     "/start 或 /help - 顯示此說明與主選單\n"
     "/cancel - 終止目前流程\n"
-    "/refresh - 同步 Supplier 與 On-duty 快取\n\n"
+    "/refresh - 手動強制同步 Supplier 與 On-duty 快取\n\n"
     "<b>🎮 遊戲商管理（分頁：Supplier）</b>\n"
     "/add [名稱] - 新增（名稱 → 群組圖片 → 備註）\n"
     "/supplier [關鍵字] - 搜尋遊戲商\n"
@@ -183,7 +214,7 @@ async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 async def refresh_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    refresh_cache()
+    ensure_cache_fresh(force=True)
     await update.effective_message.reply_text(
         f"🔄 已同步：Supplier {len(supplier_cache)} 筆 / On-duty {len(onduty_cache)} 筆",
         reply_markup=get_main_keyboard(),
@@ -429,6 +460,7 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
+    ensure_cache_fresh()
     data = query.data or ""
     if data.startswith("sup:"):
         try:
@@ -446,17 +478,61 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     uid = update.effective_chat.id
     text = (msg.text or "").strip()
 
-    if text == "➕ 新增遊戲商":
-        await add_cmd(update, context)
+    ensure_cache_fresh()
+
+    # 層級切換按鈕
+    if text == "⬅️ 返回主選單":
+        user_state.pop(uid, None)
+        await msg.reply_text("已返回主選單。", reply_markup=get_main_keyboard())
         return
-    if text == "⚙️ 進階管理":
-        await help_cmd(update, context)
+    if text == "值班常用語管理":
+        user_state.pop(uid, None)
+        await msg.reply_text("請選擇 On-duty 操作：", reply_markup=get_onduty_keyboard())
         return
-    if text == "⛔ 終止目前流程":
+    if text == "遊戲商管理":
+        user_state.pop(uid, None)
+        await msg.reply_text("請選擇 Supplier 進階管理：", reply_markup=get_advanced_keyboard())
+        return
+
+    # 主選單快捷鍵
+    if text == "新增遊戲商":
+        user_state[uid] = {"flow": "supplier", "action": "add", "step": "name"}
+        await msg.reply_text("✍️ 請先輸入新遊戲商名稱：", reply_markup=get_main_keyboard())
+        return
+    if text == "終止目前流程":
         await cancel_cmd(update, context)
         return
-    if text == "🔄 刷新資料":
-        await refresh_cmd(update, context)
+
+    # On-duty 子選單快捷鍵
+    if text == "➕ 新增常用語":
+        user_state[uid] = {"flow": "onduty", "action": "add", "step": "keyword"}
+        await msg.reply_text("✍️ 請輸入要新增的 On-duty 關鍵字：", reply_markup=get_onduty_keyboard())
+        return
+    if text == "✏️ 編輯常用語":
+        user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
+        await msg.reply_text("✏️ 請輸入要編輯的 On-duty 關鍵字：", reply_markup=get_onduty_keyboard())
+        return
+    if text == "🗑️ 刪除常用語":
+        user_state[uid] = {"flow": "onduty", "action": "del", "step": "keyword"}
+        await msg.reply_text("🗑️ 請輸入要刪除的 On-duty 關鍵字：", reply_markup=get_onduty_keyboard())
+        return
+
+    # Supplier 進階管理子選單快捷鍵
+    if text == "🗑️ 刪除遊戲商":
+        user_state[uid] = {"flow": "supplier", "action": "del", "step": "name"}
+        await msg.reply_text("🗑️ 請輸入要刪除的遊戲商名稱：", reply_markup=get_advanced_keyboard())
+        return
+    if text == "✏️ 改名稱":
+        user_state[uid] = {"flow": "supplier", "action": "editname_pick", "step": "name"}
+        await msg.reply_text("✏️ 請輸入要改名的遊戲商名稱：", reply_markup=get_advanced_keyboard())
+        return
+    if text == "📝 改備註":
+        user_state[uid] = {"flow": "supplier", "action": "editinfo_pick", "step": "name"}
+        await msg.reply_text("📝 請輸入要改備註的遊戲商名稱：", reply_markup=get_advanced_keyboard())
+        return
+    if text == "🖼️ 換圖片":
+        user_state[uid] = {"flow": "supplier", "action": "editphoto_pick", "step": "name"}
+        await msg.reply_text("🖼️ 請輸入要換圖的遊戲商名稱：", reply_markup=get_advanced_keyboard())
         return
 
     state = user_state.get(uid)
@@ -486,6 +562,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await msg.reply_text(
                         f"✅ 已新增 On-duty：<b>{html.escape(state['keyword'])}</b>",
                         parse_mode="HTML",
+                        reply_markup=get_main_keyboard(),
                     )
                     return
 
@@ -515,6 +592,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await msg.reply_text(
                         f"✅ 已更新 On-duty：<b>{html.escape(str(state['keyword']))}</b>",
                         parse_mode="HTML",
+                        reply_markup=get_main_keyboard(),
                     )
                     return
 
@@ -531,6 +609,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await msg.reply_text(
                     f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', text)))}</b>",
                     parse_mode="HTML",
+                    reply_markup=get_main_keyboard(),
                 )
                 return
 
@@ -565,20 +644,82 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     return
                 if step == "info":
                     info = text or "無"
-                    supplier_sheet.append_row(
-                        [
-                            state["name"],
-                            state["image_url"],
-                            info,
-                        ]
-                    )
+                    supplier_sheet.append_row([state["name"], state["image_url"], info])
                     refresh_cache()
                     user_state.pop(uid, None)
                     await msg.reply_text(
                         f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>",
                         parse_mode="HTML",
+                        reply_markup=get_main_keyboard(),
                     )
                     return
+
+            if action == "del":
+                matches = find_in_supplier_cache(text)
+                if not matches:
+                    await msg.reply_text(f"❌ 找不到「{html.escape(text)}」", parse_mode="HTML")
+                    return
+                row_idx, row = matches[0]
+                public_id = extract_public_id_from_url(str(row.get("image_url", "")).strip())
+                supplier_sheet.delete_rows(row_idx)
+                if public_id:
+                    try:
+                        cloudinary.uploader.destroy(public_id)
+                    except Exception as e:
+                        print(f"⚠️ 刪圖失敗: {e}")
+                refresh_cache()
+                user_state.pop(uid, None)
+                await msg.reply_text(
+                    f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', text)))}</b>",
+                    parse_mode="HTML",
+                    reply_markup=get_main_keyboard(),
+                )
+                return
+
+            if action in ("editname_pick", "editinfo_pick", "editphoto_pick"):
+                matches = find_in_supplier_cache(text)
+                if not matches:
+                    await msg.reply_text(f"❌ 找不到「{html.escape(text)}」", parse_mode="HTML")
+                    return
+                row_idx, row = matches[0]
+                sup_name = str(row.get("supplier", text))
+                if action == "editname_pick":
+                    user_state[uid] = {
+                        "flow": "supplier",
+                        "action": "editname",
+                        "row_idx": row_idx,
+                        "old_name": sup_name,
+                    }
+                    await msg.reply_text(
+                        f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新名稱：",
+                        parse_mode="HTML",
+                    )
+                elif action == "editinfo_pick":
+                    user_state[uid] = {
+                        "flow": "supplier",
+                        "action": "editinfo",
+                        "row_idx": row_idx,
+                        "name": sup_name,
+                    }
+                    await msg.reply_text(
+                        f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新備註：",
+                        parse_mode="HTML",
+                    )
+                else:
+                    user_state[uid] = {
+                        "flow": "supplier",
+                        "action": "editphoto",
+                        "row_idx": row_idx,
+                        "name": sup_name,
+                        "old_public_id": extract_public_id_from_url(
+                            str(row.get("image_url", "")).strip()
+                        ),
+                    }
+                    await msg.reply_text(
+                        f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：",
+                        parse_mode="HTML",
+                    )
+                return
 
             if action == "editname":
                 if not text:
@@ -590,6 +731,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await msg.reply_text(
                     f"✅ 已更新名稱為：<b>{html.escape(text)}</b>",
                     parse_mode="HTML",
+                    reply_markup=get_main_keyboard(),
                 )
                 return
 
@@ -597,7 +739,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 supplier_sheet.update_cell(state["row_idx"], 3, text or "無")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text("✅ 已更新備註。")
+                await msg.reply_text("✅ 已更新備註。", reply_markup=get_main_keyboard())
                 return
 
             if action == "editphoto":
@@ -623,7 +765,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         print(f"⚠️ 刪舊圖失敗: {e}")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text("✅ 已更換圖片。")
+                await msg.reply_text("✅ 已更換圖片。", reply_markup=get_main_keyboard())
                 return
 
     # 一般查詢：先查 On-duty（點選複製），再查 Supplier
