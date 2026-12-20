@@ -425,9 +425,7 @@ async def main():
 
     web_app = web.Application()
     web_app.router.add_get("/", health)
-    web_app.router.add_head("/", health)
     web_app.router.add_get("/health", health)
-    web_app.router.add_head("/health", health)
     web_app.router.add_post(WEBHOOK_PATH, webhook)
 
     scheduler = AsyncIOScheduler(timezone="Asia/Taipei")
