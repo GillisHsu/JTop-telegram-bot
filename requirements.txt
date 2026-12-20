@@ -3,4 +3,4 @@ gspread
 oauth2client
 cloudinary
 apscheduler
-nest_asyncio
+aiohttp
