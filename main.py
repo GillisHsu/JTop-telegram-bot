@@ -69,12 +69,25 @@ def build_public_id(name: str) -> str:
     return f"{CLOUDINARY_FOLDER}/{sanitize_public_id(name)}_{suffix}"
 
 
+def extract_public_id_from_url(url: str) -> str:
+    if not url or "res.cloudinary.com" not in url:
+        return ""
+    try:
+        path = url.split("/upload/", 1)[1]
+        path = re.sub(r"^v\d+/", "", path)
+        return path.rsplit(".", 1)[0]
+    except Exception:
+        return ""
+
+
 def refresh_cache() -> None:
     global supplier_cache, onduty_cache
     try:
         raw_supplier = supplier_sheet.get_all_records()
         supplier_cache = [
-            r for r in raw_supplier if str(r.get("supplier", "")).strip()
+            {str(k).strip().lower(): v for k, v in r.items()}
+            for r in raw_supplier
+            if str(r.get("supplier", "")).strip()
         ]
 
         raw_onduty = onduty_sheet.get_all_records()
@@ -177,7 +190,7 @@ async def refresh_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     )
 
 
-# ================= 4. Supplier 指令 =================
+# ================= 4. Supplier 指令（A: supplier, B: image_url, C: info） =================
 async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     uid = update.effective_chat.id
     name = " ".join(context.args).strip()
@@ -230,10 +243,10 @@ async def send_supplier_result(update: Update, kw: str) -> None:
 async def reply_supplier_row(msg, row: dict) -> None:
     name = html.escape(str(row.get("supplier", "")))
     info = html.escape(str(row.get("info", "") or "無"))
-    photo_url = str(row.get("image_url", "")).strip()
+    image_url = str(row.get("image_url", "")).strip()
     caption = f"<b>{name}</b>\n備註：{info}"
-    if photo_url:
-        await msg.reply_photo(photo=photo_url, caption=caption, parse_mode="HTML")
+    if image_url:
+        await msg.reply_photo(photo=image_url, caption=caption, parse_mode="HTML")
     else:
         await msg.reply_text(caption, parse_mode="HTML")
 
@@ -251,7 +264,7 @@ async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return
 
     row_idx, row = matches[0]
-    public_id = str(row.get("public_id", "")).strip()
+    public_id = extract_public_id_from_url(str(row.get("image_url", "")).strip())
     supplier_sheet.delete_rows(row_idx)
     if public_id:
         try:
@@ -333,7 +346,7 @@ async def editphoto_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "action": "editphoto",
         "row_idx": row_idx,
         "name": row.get("supplier", name),
-        "old_public_id": str(row.get("public_id", "")).strip(),
+        "old_public_id": extract_public_id_from_url(str(row.get("image_url", "")).strip()),
     }
     await update.effective_message.reply_text(
         f"📷 請傳送 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新圖片：",
@@ -341,7 +354,7 @@ async def editphoto_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     )
 
 
-# ================= 5. On-duty 指令 =================
+# ================= 5. On-duty 指令（A: keyword, B: content） =================
 async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     uid = update.effective_chat.id
     kw = " ".join(context.args).strip()
@@ -433,7 +446,6 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     uid = update.effective_chat.id
     text = (msg.text or "").strip()
 
-    # 底部主選單快捷鍵
     if text == "➕ 新增遊戲商":
         await add_cmd(update, context)
         return
@@ -547,8 +559,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         public_id=public_id,
                         overwrite=True,
                     )
-                    state["photo_url"] = upload_res["secure_url"]
-                    state["public_id"] = upload_res["public_id"]
+                    state["image_url"] = upload_res["secure_url"]
                     state["step"] = "info"
                     await msg.reply_text("📝 請輸入備註（無備註請輸入「無」）：")
                     return
@@ -557,9 +568,8 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     supplier_sheet.append_row(
                         [
                             state["name"],
+                            state["image_url"],
                             info,
-                            state["photo_url"],
-                            state["public_id"],
                         ]
                     )
                     refresh_cache()
@@ -584,7 +594,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 return
 
             if action == "editinfo":
-                supplier_sheet.update_cell(state["row_idx"], 2, text or "無")
+                supplier_sheet.update_cell(state["row_idx"], 3, text or "無")
                 refresh_cache()
                 user_state.pop(uid, None)
                 await msg.reply_text("✅ 已更新備註。")
@@ -604,8 +614,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     public_id=public_id,
                     overwrite=True,
                 )
-                supplier_sheet.update_cell(state["row_idx"], 3, upload_res["secure_url"])
-                supplier_sheet.update_cell(state["row_idx"], 4, upload_res["public_id"])
+                supplier_sheet.update_cell(state["row_idx"], 2, upload_res["secure_url"])
                 old_pid = state.get("old_public_id")
                 if old_pid:
                     try:
