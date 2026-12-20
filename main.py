@@ -230,7 +230,7 @@ async def send_supplier_result(update: Update, kw: str) -> None:
 async def reply_supplier_row(msg, row: dict) -> None:
     name = html.escape(str(row.get("supplier", "")))
     info = html.escape(str(row.get("info", "") or "無"))
-    photo_url = str(row.get("photo_url", "")).strip()
+    photo_url = str(row.get("image_url", "")).strip()
     caption = f"<b>{name}</b>\n備註：{info}"
     if photo_url:
         await msg.reply_photo(photo=photo_url, caption=caption, parse_mode="HTML")
