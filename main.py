@@ -195,11 +195,13 @@ def format_copyable_lines(content: str) -> str:
         return "（無內容）"
     return "\n\n".join(f"<code>{html.escape(line)}</code>" for line in lines)
 
+
 def format_editable_block(content: str) -> str:
     raw = content.strip()
     if not raw:
         return "（無內容）"
     return f"<pre><code>{html.escape(raw)}</code></pre>"
+
 
 async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     kw = str(row.get("keyword", "")).strip()
@@ -363,7 +365,7 @@ async def start_supplier_edit(
         await send_msg(
             context,
             uid,
-            f"<b>{html.escape(sup_name)}</b> 原備註：\n\n{format_copyable_lines(old_info)}\n\n✍️ 請輸入新備註：",
+            f"<b>{html.escape(sup_name)}</b> 原備註：\n\n{format_editable_block(old_info)}\n\n✍️ 請輸入新備註：",
             reply_markup=cancel_btn(),
         )
     else:
@@ -445,12 +447,16 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "row_idx": row_idx,
         "keyword": real_kw,
     }
-        await send_msg(
-            context,
-            uid,
-            f"正在編輯 <b>{html.escape(real_kw)}</b>\n原內容（整塊可複製）：\n\n{format_editable_block(str(row.get('content', '')))}\n\n✍️ 請輸入新內容：",
-            reply_markup=cancel_btn(),
-        )
+    await send_msg(
+        context,
+        uid,
+        (
+            f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
+            f"原內容（整塊可複製）：\n\n{format_editable_block(str(row.get('content', '')))}\n\n"
+            f"✍️ 請輸入新內容："
+        ),
+        reply_markup=cancel_btn(),
+    )
 
 
 async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -565,12 +571,16 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     return
                 real_kw = str(row.get("keyword", text))
                 state.update({"row_idx": row_idx, "keyword": real_kw, "step": "content"})
-                    await send_msg(
-                        context,
-                        uid,
-                        f"正在編輯 <b>{html.escape(real_kw)}</b>\n原內容（整塊可複製）：\n\n{format_editable_block(str(row.get('content', '')))}\n\n✍️ 請輸入新內容：",
-                        reply_markup=cancel_btn(),
-                    )
+                await send_msg(
+                    context,
+                    uid,
+                    (
+                        f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
+                        f"原內容（整塊可複製）：\n\n{format_editable_block(str(row.get('content', '')))}\n\n"
+                        f"✍️ 請輸入新內容："
+                    ),
+                    reply_markup=cancel_btn(),
+                )
                 return
             if action == "edit" and step == "content":
                 if not text:
@@ -673,10 +683,20 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             return
         if duty_hits or sup_hits:
             buttons = [
-                [InlineKeyboardButton(f"📝 {str(r.get('keyword', '')).strip()}", callback_data=f"duty:{idx}")]
+                [
+                    InlineKeyboardButton(
+                        f"📝 {str(r.get('keyword', '')).strip()}",
+                        callback_data=f"duty:{idx}",
+                    )
+                ]
                 for idx, r in duty_hits[:5]
             ] + [
-                [InlineKeyboardButton(f"🎮 {str(r.get('supplier', '')).strip()}", callback_data=f"sup:{idx}")]
+                [
+                    InlineKeyboardButton(
+                        f"🎮 {str(r.get('supplier', '')).strip()}",
+                        callback_data=f"sup:{idx}",
+                    )
+                ]
                 for idx, r in sup_hits[:5]
             ]
             await send_msg(
@@ -686,7 +706,9 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 reply_markup=InlineKeyboardMarkup(buttons),
             )
             return
-        await send_msg(context, uid, f"❌ 找不到「{html.escape(text)}」（Supplier 與 On-duty 皆無符合）")
+        await send_msg(
+            context, uid, f"❌ 找不到「{html.escape(text)}」（Supplier 與 On-duty 皆無符合）"
+        )
 
 
 # ================= 5. Webhook 啟動 =================
