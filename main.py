@@ -136,26 +136,16 @@ def find_in_onduty_cache(keyword: str):
     return None, None
 
 
-def format_onduty_reply(keyword: str, content: str) -> str:
+def format_copyable_lines(content: str) -> str:
     lines = [line.strip() for line in content.splitlines() if line.strip()]
     if not lines:
-        return f"📋 <b>{html.escape(keyword)}</b>（無內容）"
+        return "（無內容）"
+    return "\n".join(f"<code>{html.escape(line)}</code>" for line in lines)
 
-    zh_lines, en_lines = [], []
-    for line in lines:
-        coded = f"<code>{html.escape(line)}</code>"
-        if any("\u4e00" <= ch <= "\u9fff" for ch in line):
-            zh_lines.append(coded)
-        else:
-            en_lines.append(coded)
 
-    parts = [f"📋 <b>{html.escape(keyword)}</b>（點擊單行可複製）"]
-    if zh_lines and en_lines:
-        parts.append("🇹🇼 中文\n" + "\n".join(zh_lines))
-        parts.append("🇺🇸 英文\n" + "\n".join(en_lines))
-    else:
-        parts.extend(zh_lines or en_lines)
-    return "\n\n".join(parts)
+def format_onduty_reply(keyword: str, content: str) -> str:
+    body = format_copyable_lines(content)
+    return f"📋 <b>{html.escape(keyword)}</b>（點擊單行可複製）\n\n{body}"
 
 
 def get_main_keyboard() -> ReplyKeyboardMarkup:
@@ -207,7 +197,7 @@ HELP_TEXT = (
     "<b>📝 值班常用語（分頁：On-duty）</b>\n"
     "直接輸入關鍵字 - 查詢並逐行點選複製常用語\n"
     "/duty_add [關鍵字] - 新增常用語\n"
-    "/duty_edit [關鍵字] - 編輯常用語內容\n"
+    "/duty_edit [關鍵字] - 編輯常用語內容（會顯示原內容可複製）\n"
     "/duty_del [關鍵字] - 刪除常用語"
 )
 
@@ -363,15 +353,19 @@ async def editname_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
         return
     row_idx, row = matches[0]
+    old_name = str(row.get("supplier", name))
     user_state[uid] = {
         "flow": "supplier",
         "action": "editname",
         "row_idx": row_idx,
-        "old_name": row.get("supplier", name),
+        "old_name": old_name,
     }
     await context.bot.send_message(
         chat_id=uid,
-        text=f"✍️ 請輸入 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新名稱：",
+        text=(
+            f"原名稱：<code>{html.escape(old_name)}</code>\n"
+            f"✍️ 請輸入新名稱："
+        ),
         parse_mode="HTML",
     )
 
@@ -391,15 +385,21 @@ async def editinfo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
         return
     row_idx, row = matches[0]
+    sup_name = str(row.get("supplier", name))
+    old_info = str(row.get("info", "") or "無")
     user_state[uid] = {
         "flow": "supplier",
         "action": "editinfo",
         "row_idx": row_idx,
-        "name": row.get("supplier", name),
+        "name": sup_name,
     }
     await context.bot.send_message(
         chat_id=uid,
-        text=f"✍️ 請輸入 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新備註：",
+        text=(
+            f"<b>{html.escape(sup_name)}</b> 原備註：\n"
+            f"{format_copyable_lines(old_info)}\n\n"
+            f"✍️ 請輸入新備註："
+        ),
         parse_mode="HTML",
     )
 
@@ -471,16 +471,22 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         )
         return
 
+    real_kw = str(row.get("keyword", kw))
+    old_content = str(row.get("content", ""))
     user_state[uid] = {
         "flow": "onduty",
         "action": "edit",
         "step": "content",
         "row_idx": row_idx,
-        "keyword": row.get("keyword", kw),
+        "keyword": real_kw,
     }
     await context.bot.send_message(
         chat_id=uid,
-        text=f"正在編輯 <b>{html.escape(str(row.get('keyword', kw)))}</b>\n✍️ 請輸入新的常用語內容：",
+        text=(
+            f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
+            f"原內容（點擊單行可複製）：\n{format_copyable_lines(old_content)}\n\n"
+            f"✍️ 請輸入新的常用語內容："
+        ),
         parse_mode="HTML",
     )
 
@@ -651,12 +657,18 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                             parse_mode="HTML",
                         )
                         return
+                    real_kw = str(row.get("keyword", text))
+                    old_content = str(row.get("content", ""))
                     state["row_idx"] = row_idx
-                    state["keyword"] = row.get("keyword", text)
+                    state["keyword"] = real_kw
                     state["step"] = "content"
                     await context.bot.send_message(
                         chat_id=uid,
-                        text=f"✍️ 請輸入 <b>{html.escape(str(state['keyword']))}</b> 的新內容：",
+                        text=(
+                            f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
+                            f"原內容（點擊單行可複製）：\n{format_copyable_lines(old_content)}\n\n"
+                            f"✍️ 請輸入新的常用語內容："
+                        ),
                         parse_mode="HTML",
                     )
                     return
@@ -788,10 +800,14 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     }
                     await context.bot.send_message(
                         chat_id=uid,
-                        text=f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新名稱：",
+                        text=(
+                            f"原名稱：<code>{html.escape(sup_name)}</code>\n"
+                            f"✍️ 請輸入新名稱："
+                        ),
                         parse_mode="HTML",
                     )
                 elif action == "editinfo_pick":
+                    old_info = str(row.get("info", "") or "無")
                     user_state[uid] = {
                         "flow": "supplier",
                         "action": "editinfo",
@@ -800,7 +816,11 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     }
                     await context.bot.send_message(
                         chat_id=uid,
-                        text=f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新備註：",
+                        text=(
+                            f"<b>{html.escape(sup_name)}</b> 原備註：\n"
+                            f"{format_copyable_lines(old_info)}\n\n"
+                            f"✍️ 請輸入新備註："
+                        ),
                         parse_mode="HTML",
                     )
                 else:
@@ -869,7 +889,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await context.bot.send_message(chat_id=uid, text="✅ 已更換圖片。")
                 return
 
-    # 一般查詢：先查 On-duty（不帶引用、逐行複製），再查 Supplier
+    # 一般查詢：先查 On-duty（不帶引用、逐行複製、依 Sheet 順序），再查 Supplier
     if text:
         key = text.lower()
         for row in onduty_cache:
