@@ -283,7 +283,8 @@ async def supplier_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     uid = update.effective_chat.id
     kw = " ".join(context.args).strip()
     if not kw:
-        await send_msg(context, uid, "用法：/supplier [關鍵字]")
+        user_state[uid] = {"flow": "supplier", "action": "search_pick", "step": "name"}
+        await send_msg(context, uid, "🔍 請輸入要搜尋的遊戲商關鍵字：", reply_markup=cancel_btn())
         return
     await send_supplier_result(context, uid, kw)
 
@@ -315,7 +316,9 @@ async def reply_supplier_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: 
         await send_msg(context, uid, caption)
 
 
-async def start_supplier_edit(context: ContextTypes.DEFAULT_TYPE, uid: int, action: str, name: str) -> None:
+async def start_supplier_edit(
+    context: ContextTypes.DEFAULT_TYPE, uid: int, action: str, name: str
+) -> None:
     matches = find_supplier(name)
     if not matches:
         await send_msg(context, uid, f"❌ 找不到「{html.escape(name)}」", reply_markup=cancel_btn())
@@ -357,7 +360,10 @@ async def start_supplier_edit(context: ContextTypes.DEFAULT_TYPE, uid: int, acti
             "old_pid": extract_public_id_from_url(str(row.get("image_url", "")).strip()),
         }
         await send_msg(
-            context, uid, f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：", reply_markup=cancel_btn()
+            context,
+            uid,
+            f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：",
+            reply_markup=cancel_btn(),
         )
 
 
@@ -395,7 +401,10 @@ async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if kw:
         user_state[uid] = {"flow": "onduty", "action": "add", "step": "content", "keyword": kw}
         await send_msg(
-            context, uid, f"已記錄關鍵字：<b>{html.escape(kw)}</b>\n✍️ 請輸入常用語內容：", reply_markup=cancel_btn()
+            context,
+            uid,
+            f"已記錄關鍵字：<b>{html.escape(kw)}</b>\n✍️ 請輸入常用語內容：",
+            reply_markup=cancel_btn(),
         )
     else:
         user_state[uid] = {"flow": "onduty", "action": "add", "step": "keyword"}
@@ -414,7 +423,13 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await send_msg(context, uid, f"❌ 找不到關鍵字「{html.escape(kw)}」")
         return
     real_kw = str(row.get("keyword", kw))
-    user_state[uid] = {"flow": "onduty", "action": "edit", "step": "content", "row_idx": row_idx, "keyword": real_kw}
+    user_state[uid] = {
+        "flow": "onduty",
+        "action": "edit",
+        "step": "content",
+        "row_idx": row_idx,
+        "keyword": real_kw,
+    }
     await send_msg(
         context,
         uid,
@@ -435,7 +450,9 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await send_msg(context, uid, f"❌ 找不到關鍵字「{html.escape(kw)}」")
         return
     onduty_sheet.delete_rows(row_idx)
-    await finish_flow(context, uid, f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', kw)))}</b>")
+    await finish_flow(
+        context, uid, f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', kw)))}</b>"
+    )
 
 
 # ================= 4. Callback 與訊息分流 =================
@@ -482,13 +499,13 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     text = (msg.text or "").strip()
     ensure_cache_fresh()
 
+    if text in ("終止目前流程", "⛔ 終止目前流程"):
+        await cancel_cmd(update, context)
+        return
     if text in MENU_ROUTES:
         user_state.pop(uid, None)
         prompt, kb = MENU_ROUTES[text]
         await send_msg(context, uid, prompt, reply_markup=kb)
-        return
-    if text == "終止目前流程":
-        await cancel_cmd(update, context)
         return
     if text in FLOW_PROMPTS:
         flow, action, step, prompt = FLOW_PROMPTS[text]
@@ -513,12 +530,16 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, "❌ 內容不可為空：", reply_markup=cancel_btn())
                     return
                 onduty_sheet.append_row([state["keyword"], text])
-                await finish_flow(context, uid, f"✅ 已新增 On-duty：<b>{html.escape(state['keyword'])}</b>")
+                await finish_flow(
+                    context, uid, f"✅ 已新增 On-duty：<b>{html.escape(state['keyword'])}</b>"
+                )
                 return
             if action == "edit" and step == "keyword":
                 row_idx, row = find_onduty(text)
                 if not row_idx:
-                    await send_msg(context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn())
+                    await send_msg(
+                        context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn()
+                    )
                     return
                 real_kw = str(row.get("keyword", text))
                 state.update({"row_idx": row_idx, "keyword": real_kw, "step": "content"})
@@ -534,18 +555,30 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, "❌ 內容不可為空：", reply_markup=cancel_btn())
                     return
                 onduty_sheet.update_cell(state["row_idx"], 2, text)
-                await finish_flow(context, uid, f"✅ 已更新 On-duty：<b>{html.escape(state['keyword'])}</b>")
+                await finish_flow(
+                    context, uid, f"✅ 已更新 On-duty：<b>{html.escape(state['keyword'])}</b>"
+                )
                 return
             if action == "del" and step == "keyword":
                 row_idx, row = find_onduty(text)
                 if not row_idx:
-                    await send_msg(context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn())
+                    await send_msg(
+                        context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn()
+                    )
                     return
                 onduty_sheet.delete_rows(row_idx)
-                await finish_flow(context, uid, f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', text)))}</b>")
+                await finish_flow(
+                    context,
+                    uid,
+                    f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', text)))}</b>",
+                )
                 return
 
         if flow == "supplier":
+            if action == "search_pick":
+                user_state.pop(uid, None)
+                await send_supplier_result(context, uid, text)
+                return
             if action == "add" and step == "name":
                 if not text:
                     await send_msg(context, uid, "❌ 名稱不可為空：", reply_markup=cancel_btn())
@@ -557,12 +590,18 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if not msg.photo:
                     await send_msg(context, uid, "❌ 請傳送圖片：", reply_markup=cancel_btn())
                     return
-                state.update({"image_url": await upload_tg_photo(msg, state["name"]), "step": "info"})
-                await send_msg(context, uid, "📝 請輸入備註（無備註請輸入「無」）：", reply_markup=cancel_btn())
+                state.update(
+                    {"image_url": await upload_tg_photo(msg, state["name"]), "step": "info"}
+                )
+                await send_msg(
+                    context, uid, "📝 請輸入備註（無備註請輸入「無」）：", reply_markup=cancel_btn()
+                )
                 return
             if action == "add" and step == "info":
                 supplier_sheet.append_row([state["name"], state["image_url"], text or "無"])
-                await finish_flow(context, uid, f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>")
+                await finish_flow(
+                    context, uid, f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>"
+                )
                 return
             if action == "del":
                 await start_supplier_edit(context, uid, "delete", text)
