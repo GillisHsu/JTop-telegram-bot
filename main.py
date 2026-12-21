@@ -17,6 +17,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
     Update,
 )
 from telegram.ext import (
@@ -162,7 +163,7 @@ def format_copyable_lines(content: str) -> str:
     lines = [line.strip() for line in content.splitlines() if line.strip()]
     if not lines:
         return "（無內容）"
-    return "\n".join(f"<code>{html.escape(line)}</code>" for line in lines)
+    return "\n\n".join(f"<code>{html.escape(line)}</code>" for line in lines)
 
 
 def format_onduty_reply(keyword: str, content: str) -> str:
@@ -184,7 +185,8 @@ def get_onduty_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         [
             ["➕ 新增常用語", "✏️ 編輯常用語"],
-            ["🗑️ 刪除常用語", "⬅️ 返回主選單"],
+            ["🗑️ 刪除常用語", "⛔ 終止目前流程"],
+            ["⬅️ 返回主選單"],
         ],
         resize_keyboard=True,
     )
@@ -195,9 +197,15 @@ def get_advanced_keyboard() -> ReplyKeyboardMarkup:
         [
             ["🗑️ 刪除遊戲商", "✏️ 改名稱"],
             ["📝 改備註", "🖼️ 換圖片"],
-            ["⬅️ 返回主選單"],
+            ["⛔ 終止目前流程", "⬅️ 返回主選單"],
         ],
         resize_keyboard=True,
+    )
+
+
+def get_flow_cancel_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton("⛔ 終止流程", callback_data="cancel_flow")]]
     )
 
 
@@ -225,13 +233,13 @@ HELP_TEXT = (
 
 
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    msg = update.effective_message
-    if msg:
-        await msg.reply_text(
-            HELP_TEXT,
-            reply_markup=get_main_keyboard(),
-            parse_mode="HTML",
-        )
+    uid = update.effective_chat.id
+    await context.bot.send_message(
+        chat_id=uid,
+        text=HELP_TEXT,
+        reply_markup=get_main_keyboard(),
+        parse_mode="HTML",
+    )
 
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -244,7 +252,7 @@ async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     await context.bot.send_message(
         chat_id=uid,
         text="⛔ 已終止目前流程。",
-        reply_markup=get_main_keyboard(),
+        reply_markup=ReplyKeyboardRemove(),
     )
 
 
@@ -266,11 +274,16 @@ async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await context.bot.send_message(
             chat_id=uid,
             text=f"已記錄遊戲商名稱：<b>{html.escape(name)}</b>\n📷 請傳送遊戲商群組圖片：",
+            reply_markup=get_flow_cancel_keyboard(),
             parse_mode="HTML",
         )
     else:
         user_state[uid] = {"flow": "supplier", "action": "add", "step": "name"}
-        await context.bot.send_message(chat_id=uid, text="✍️ 請先輸入新遊戲商名稱：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="✍️ 請先輸入新遊戲商名稱：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
 
 
 async def supplier_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -356,6 +369,7 @@ async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     await context.bot.send_message(
         chat_id=uid,
         text=f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', name)))}</b>",
+        reply_markup=ReplyKeyboardRemove(),
         parse_mode="HTML",
     )
 
@@ -388,6 +402,7 @@ async def editname_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             f"原名稱：<code>{html.escape(old_name)}</code>\n"
             f"✍️ 請輸入新名稱："
         ),
+        reply_markup=get_flow_cancel_keyboard(),
         parse_mode="HTML",
     )
 
@@ -422,6 +437,7 @@ async def editinfo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             f"{format_copyable_lines(old_info)}\n\n"
             f"✍️ 請輸入新備註："
         ),
+        reply_markup=get_flow_cancel_keyboard(),
         parse_mode="HTML",
     )
 
@@ -451,6 +467,7 @@ async def editphoto_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await context.bot.send_message(
         chat_id=uid,
         text=f"📷 請傳送 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新圖片：",
+        reply_markup=get_flow_cancel_keyboard(),
         parse_mode="HTML",
     )
 
@@ -469,11 +486,16 @@ async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await context.bot.send_message(
             chat_id=uid,
             text=f"已記錄關鍵字：<b>{html.escape(kw)}</b>\n✍️ 請輸入常用語內容：",
+            reply_markup=get_flow_cancel_keyboard(),
             parse_mode="HTML",
         )
     else:
         user_state[uid] = {"flow": "onduty", "action": "add", "step": "keyword"}
-        await context.bot.send_message(chat_id=uid, text="✍️ 請輸入要新增的 On-duty 關鍵字：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="✍️ 請輸入要新增的 On-duty 關鍵字：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
 
 
 async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -481,7 +503,11 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
-        await context.bot.send_message(chat_id=uid, text="✏️ 請輸入要編輯的 On-duty 關鍵字：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="✏️ 請輸入要編輯的 On-duty 關鍵字：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
 
     row_idx, row = find_in_onduty_cache(kw)
@@ -506,9 +532,10 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         chat_id=uid,
         text=(
             f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
-            f"原內容（點擊單行可複製）：\n{format_copyable_lines(old_content)}\n\n"
+            f"原內容（點擊單行可複製）：\n\n{format_copyable_lines(old_content)}\n\n"
             f"✍️ 請輸入新的常用語內容："
         ),
+        reply_markup=get_flow_cancel_keyboard(),
         parse_mode="HTML",
     )
 
@@ -518,7 +545,11 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "del", "step": "keyword"}
-        await context.bot.send_message(chat_id=uid, text="🗑️ 請輸入要刪除的 On-duty 關鍵字：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="🗑️ 請輸入要刪除的 On-duty 關鍵字：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
 
     row_idx, row = find_in_onduty_cache(kw)
@@ -535,6 +566,7 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await context.bot.send_message(
         chat_id=uid,
         text=f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', kw)))}</b>",
+        reply_markup=ReplyKeyboardRemove(),
         parse_mode="HTML",
     )
 
@@ -546,6 +578,14 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     ensure_cache_fresh()
     uid = update.effective_chat.id
     data = query.data or ""
+    if data == "cancel_flow":
+        user_state.pop(uid, None)
+        await context.bot.send_message(
+            chat_id=uid,
+            text="⛔ 已終止目前流程。",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+        return
     if data.startswith("sup:"):
         try:
             row_idx = int(data.split(":", 1)[1])
@@ -596,7 +636,11 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     # 主選單快捷鍵
     if text == "新增遊戲商":
         user_state[uid] = {"flow": "supplier", "action": "add", "step": "name"}
-        await context.bot.send_message(chat_id=uid, text="✍️ 請先輸入新遊戲商名稱：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="✍️ 請先輸入新遊戲商名稱：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
     if text == "終止目前流程":
         await cancel_cmd(update, context)
@@ -605,33 +649,61 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     # On-duty 子選單快捷鍵
     if text == "➕ 新增常用語":
         user_state[uid] = {"flow": "onduty", "action": "add", "step": "keyword"}
-        await context.bot.send_message(chat_id=uid, text="✍️ 請輸入要新增的 On-duty 關鍵字：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="✍️ 請輸入要新增的 On-duty 關鍵字：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
     if text == "✏️ 編輯常用語":
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
-        await context.bot.send_message(chat_id=uid, text="✏️ 請輸入要編輯的 On-duty 關鍵字：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="✏️ 請輸入要編輯的 On-duty 關鍵字：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
     if text == "🗑️ 刪除常用語":
         user_state[uid] = {"flow": "onduty", "action": "del", "step": "keyword"}
-        await context.bot.send_message(chat_id=uid, text="🗑️ 請輸入要刪除的 On-duty 關鍵字：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="🗑️ 請輸入要刪除的 On-duty 關鍵字：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
 
     # Supplier 進階管理子選單快捷鍵
     if text == "🗑️ 刪除遊戲商":
         user_state[uid] = {"flow": "supplier", "action": "del", "step": "name"}
-        await context.bot.send_message(chat_id=uid, text="🗑️ 請輸入要刪除的遊戲商名稱：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="🗑️ 請輸入要刪除的遊戲商名稱：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
     if text == "✏️ 改名稱":
         user_state[uid] = {"flow": "supplier", "action": "editname_pick", "step": "name"}
-        await context.bot.send_message(chat_id=uid, text="✏️ 請輸入要改名的遊戲商名稱：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="✏️ 請輸入要改名的遊戲商名稱：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
     if text == "📝 改備註":
         user_state[uid] = {"flow": "supplier", "action": "editinfo_pick", "step": "name"}
-        await context.bot.send_message(chat_id=uid, text="📝 請輸入要改備註的遊戲商名稱：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="📝 請輸入要改備註的遊戲商名稱：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
     if text == "🖼️ 換圖片":
         user_state[uid] = {"flow": "supplier", "action": "editphoto_pick", "step": "name"}
-        await context.bot.send_message(chat_id=uid, text="🖼️ 請輸入要換圖的遊戲商名稱：")
+        await context.bot.send_message(
+            chat_id=uid,
+            text="🖼️ 請輸入要換圖的遊戲商名稱：",
+            reply_markup=get_flow_cancel_keyboard(),
+        )
         return
 
     state = user_state.get(uid)
@@ -646,17 +718,25 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if step == "keyword":
                     if not text:
                         await context.bot.send_message(
-                            chat_id=uid, text="❌ 關鍵字不可為空，請重新輸入："
+                            chat_id=uid,
+                            text="❌ 關鍵字不可為空，請重新輸入：",
+                            reply_markup=get_flow_cancel_keyboard(),
                         )
                         return
                     state["keyword"] = text
                     state["step"] = "content"
-                    await context.bot.send_message(chat_id=uid, text="✍️ 請輸入常用語內容：")
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text="✍️ 請輸入常用語內容：",
+                        reply_markup=get_flow_cancel_keyboard(),
+                    )
                     return
                 if step == "content":
                     if not text:
                         await context.bot.send_message(
-                            chat_id=uid, text="❌ 內容不可為空，請重新輸入："
+                            chat_id=uid,
+                            text="❌ 內容不可為空，請重新輸入：",
+                            reply_markup=get_flow_cancel_keyboard(),
                         )
                         return
                     onduty_sheet.append_row([state["keyword"], text])
@@ -665,6 +745,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=f"✅ 已新增 On-duty：<b>{html.escape(state['keyword'])}</b>",
+                        reply_markup=ReplyKeyboardRemove(),
                         parse_mode="HTML",
                     )
                     return
@@ -676,6 +757,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         await context.bot.send_message(
                             chat_id=uid,
                             text=f"❌ 找不到關鍵字「{html.escape(text)}」",
+                            reply_markup=get_flow_cancel_keyboard(),
                             parse_mode="HTML",
                         )
                         return
@@ -688,16 +770,19 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         chat_id=uid,
                         text=(
                             f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
-                            f"原內容（點擊單行可複製）：\n{format_copyable_lines(old_content)}\n\n"
+                            f"原內容（點擊單行可複製）：\n\n{format_copyable_lines(old_content)}\n\n"
                             f"✍️ 請輸入新的常用語內容："
                         ),
+                        reply_markup=get_flow_cancel_keyboard(),
                         parse_mode="HTML",
                     )
                     return
                 if step == "content":
                     if not text:
                         await context.bot.send_message(
-                            chat_id=uid, text="❌ 內容不可為空，請重新輸入："
+                            chat_id=uid,
+                            text="❌ 內容不可為空，請重新輸入：",
+                            reply_markup=get_flow_cancel_keyboard(),
                         )
                         return
                     onduty_sheet.update_cell(state["row_idx"], 2, text)
@@ -706,6 +791,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=f"✅ 已更新 On-duty：<b>{html.escape(str(state['keyword']))}</b>",
+                        reply_markup=ReplyKeyboardRemove(),
                         parse_mode="HTML",
                     )
                     return
@@ -716,6 +802,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=f"❌ 找不到關鍵字「{html.escape(text)}」",
+                        reply_markup=get_flow_cancel_keyboard(),
                         parse_mode="HTML",
                     )
                     return
@@ -725,6 +812,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await context.bot.send_message(
                     chat_id=uid,
                     text=f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', text)))}</b>",
+                    reply_markup=ReplyKeyboardRemove(),
                     parse_mode="HTML",
                 )
                 return
@@ -735,17 +823,25 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if step == "name":
                     if not text:
                         await context.bot.send_message(
-                            chat_id=uid, text="❌ 名稱不可為空，請重新輸入："
+                            chat_id=uid,
+                            text="❌ 名稱不可為空，請重新輸入：",
+                            reply_markup=get_flow_cancel_keyboard(),
                         )
                         return
                     state["name"] = text
                     state["step"] = "photo"
-                    await context.bot.send_message(chat_id=uid, text="📷 請傳送遊戲商群組圖片：")
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text="📷 請傳送遊戲商群組圖片：",
+                        reply_markup=get_flow_cancel_keyboard(),
+                    )
                     return
                 if step == "photo":
                     if not msg.photo:
                         await context.bot.send_message(
-                            chat_id=uid, text="❌ 請傳送圖片（或輸入 /cancel 取消）："
+                            chat_id=uid,
+                            text="❌ 請傳送圖片（或按下方終止流程）：",
+                            reply_markup=get_flow_cancel_keyboard(),
                         )
                         return
                     tg_file = await msg.photo[-1].get_file()
@@ -761,7 +857,9 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     state["image_url"] = upload_res["secure_url"]
                     state["step"] = "info"
                     await context.bot.send_message(
-                        chat_id=uid, text="📝 請輸入備註（無備註請輸入「無」）："
+                        chat_id=uid,
+                        text="📝 請輸入備註（無備註請輸入「無」）：",
+                        reply_markup=get_flow_cancel_keyboard(),
                     )
                     return
                 if step == "info":
@@ -772,6 +870,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>",
+                        reply_markup=ReplyKeyboardRemove(),
                         parse_mode="HTML",
                     )
                     return
@@ -782,6 +881,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=f"❌ 找不到「{html.escape(text)}」",
+                        reply_markup=get_flow_cancel_keyboard(),
                         parse_mode="HTML",
                     )
                     return
@@ -798,6 +898,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await context.bot.send_message(
                     chat_id=uid,
                     text=f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', text)))}</b>",
+                    reply_markup=ReplyKeyboardRemove(),
                     parse_mode="HTML",
                 )
                 return
@@ -808,6 +909,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=f"❌ 找不到「{html.escape(text)}」",
+                        reply_markup=get_flow_cancel_keyboard(),
                         parse_mode="HTML",
                     )
                     return
@@ -826,6 +928,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                             f"原名稱：<code>{html.escape(sup_name)}</code>\n"
                             f"✍️ 請輸入新名稱："
                         ),
+                        reply_markup=get_flow_cancel_keyboard(),
                         parse_mode="HTML",
                     )
                 elif action == "editinfo_pick":
@@ -839,10 +942,11 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=(
-                            f"<b>{html.escape(sup_name)}</b> 原備註：\n"
+                            f"<b>{html.escape(sup_name)}</b> 原備註：\n\n"
                             f"{format_copyable_lines(old_info)}\n\n"
                             f"✍️ 請輸入新備註："
                         ),
+                        reply_markup=get_flow_cancel_keyboard(),
                         parse_mode="HTML",
                     )
                 else:
@@ -858,13 +962,18 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await context.bot.send_message(
                         chat_id=uid,
                         text=f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：",
+                        reply_markup=get_flow_cancel_keyboard(),
                         parse_mode="HTML",
                     )
                 return
 
             if action == "editname":
                 if not text:
-                    await context.bot.send_message(chat_id=uid, text="❌ 新名稱不可為空：")
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text="❌ 新名稱不可為空：",
+                        reply_markup=get_flow_cancel_keyboard(),
+                    )
                     return
                 supplier_sheet.update_cell(state["row_idx"], 1, text)
                 refresh_cache()
@@ -872,6 +981,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await context.bot.send_message(
                     chat_id=uid,
                     text=f"✅ 已更新名稱為：<b>{html.escape(text)}</b>",
+                    reply_markup=ReplyKeyboardRemove(),
                     parse_mode="HTML",
                 )
                 return
@@ -880,13 +990,19 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 supplier_sheet.update_cell(state["row_idx"], 3, text or "無")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await context.bot.send_message(chat_id=uid, text="✅ 已更新備註。")
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text="✅ 已更新備註。",
+                    reply_markup=ReplyKeyboardRemove(),
+                )
                 return
 
             if action == "editphoto":
                 if not msg.photo:
                     await context.bot.send_message(
-                        chat_id=uid, text="❌ 請傳送新圖片（或輸入 /cancel 取消）："
+                        chat_id=uid,
+                        text="❌ 請傳送新圖片（或按下方終止流程）：",
+                        reply_markup=get_flow_cancel_keyboard(),
                     )
                     return
                 tg_file = await msg.photo[-1].get_file()
@@ -908,7 +1024,11 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         print(f"⚠️ 刪舊圖失敗: {e}")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await context.bot.send_message(chat_id=uid, text="✅ 已更換圖片。")
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text="✅ 已更換圖片。",
+                    reply_markup=ReplyKeyboardRemove(),
+                )
                 return
 
     # 一般查詢：先查 On-duty（不帶引用、逐行複製、依 Sheet 順序），再查 Supplier
