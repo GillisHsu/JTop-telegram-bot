@@ -136,6 +136,34 @@ def find_in_onduty_cache(keyword: str):
     return None, None
 
 
+def split_zh_en(content: str) -> tuple[str, str]:
+    raw = content.strip()
+    for sep in ("\n|||\n", "|||", "\n---\n", "\n===\n"):
+        if sep in raw:
+            zh, en = raw.split(sep, 1)
+            return zh.strip(), en.strip()
+
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    zh_lines, en_lines = [], []
+    for line in lines:
+        if any("\u4e00" <= ch <= "\u9fff" for ch in line):
+            zh_lines.append(line)
+        else:
+            en_lines.append(line)
+    return "\n".join(zh_lines), "\n".join(en_lines)
+
+
+def format_onduty_reply(keyword: str, content: str) -> str:
+    zh, en = split_zh_en(content)
+    parts = [f"<b>{html.escape(keyword)}</b>"]
+    if zh and en:
+        parts.append(f"🇹🇼 中文（點選複製）\n<code>{html.escape(zh)}</code>")
+        parts.append(f"🇺🇸 英文（點選複製）\n<code>{html.escape(en)}</code>")
+    else:
+        parts.append(f"📋 常用語（點選複製）\n<code>{html.escape(content.strip())}</code>")
+    return "\n\n".join(parts)
+
+
 def get_main_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         [
@@ -183,7 +211,7 @@ HELP_TEXT = (
     "/editinfo [名稱] - 修改遊戲商備註\n"
     "/editphoto [名稱] - 更換遊戲商圖片\n\n"
     "<b>📝 值班常用語（分頁：On-duty）</b>\n"
-    "直接輸入關鍵字 - 查詢並點選複製常用語\n"
+    "直接輸入關鍵字 - 查詢並點選複製常用語（中英分開）\n"
     "/duty_add [關鍵字] - 新增常用語\n"
     "/duty_edit [關鍵字] - 編輯常用語內容\n"
     "/duty_del [關鍵字] - 刪除常用語"
@@ -216,8 +244,7 @@ async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 async def refresh_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     ensure_cache_fresh(force=True)
     await update.effective_message.reply_text(
-        f"🔄 已同步：Supplier {len(supplier_cache)} 筆 / On-duty {len(onduty_cache)} 筆",
-        reply_markup=get_main_keyboard(),
+        f"🔄 已同步：Supplier {len(supplier_cache)} 筆 / On-duty {len(onduty_cache)} 筆"
     )
 
 
@@ -480,7 +507,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     ensure_cache_fresh()
 
-    # 層級切換按鈕
+    # 層級切換按鈕（僅此三顆帶鍵盤）
     if text == "⬅️ 返回主選單":
         user_state.pop(uid, None)
         await msg.reply_text("已返回主選單。", reply_markup=get_main_keyboard())
@@ -497,7 +524,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     # 主選單快捷鍵
     if text == "新增遊戲商":
         user_state[uid] = {"flow": "supplier", "action": "add", "step": "name"}
-        await msg.reply_text("✍️ 請先輸入新遊戲商名稱：", reply_markup=get_main_keyboard())
+        await msg.reply_text("✍️ 請先輸入新遊戲商名稱：")
         return
     if text == "終止目前流程":
         await cancel_cmd(update, context)
@@ -506,33 +533,33 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     # On-duty 子選單快捷鍵
     if text == "➕ 新增常用語":
         user_state[uid] = {"flow": "onduty", "action": "add", "step": "keyword"}
-        await msg.reply_text("✍️ 請輸入要新增的 On-duty 關鍵字：", reply_markup=get_onduty_keyboard())
+        await msg.reply_text("✍️ 請輸入要新增的 On-duty 關鍵字：")
         return
     if text == "✏️ 編輯常用語":
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
-        await msg.reply_text("✏️ 請輸入要編輯的 On-duty 關鍵字：", reply_markup=get_onduty_keyboard())
+        await msg.reply_text("✏️ 請輸入要編輯的 On-duty 關鍵字：")
         return
     if text == "🗑️ 刪除常用語":
         user_state[uid] = {"flow": "onduty", "action": "del", "step": "keyword"}
-        await msg.reply_text("🗑️ 請輸入要刪除的 On-duty 關鍵字：", reply_markup=get_onduty_keyboard())
+        await msg.reply_text("🗑️ 請輸入要刪除的 On-duty 關鍵字：")
         return
 
     # Supplier 進階管理子選單快捷鍵
     if text == "🗑️ 刪除遊戲商":
         user_state[uid] = {"flow": "supplier", "action": "del", "step": "name"}
-        await msg.reply_text("🗑️ 請輸入要刪除的遊戲商名稱：", reply_markup=get_advanced_keyboard())
+        await msg.reply_text("🗑️ 請輸入要刪除的遊戲商名稱：")
         return
     if text == "✏️ 改名稱":
         user_state[uid] = {"flow": "supplier", "action": "editname_pick", "step": "name"}
-        await msg.reply_text("✏️ 請輸入要改名的遊戲商名稱：", reply_markup=get_advanced_keyboard())
+        await msg.reply_text("✏️ 請輸入要改名的遊戲商名稱：")
         return
     if text == "📝 改備註":
         user_state[uid] = {"flow": "supplier", "action": "editinfo_pick", "step": "name"}
-        await msg.reply_text("📝 請輸入要改備註的遊戲商名稱：", reply_markup=get_advanced_keyboard())
+        await msg.reply_text("📝 請輸入要改備註的遊戲商名稱：")
         return
     if text == "🖼️ 換圖片":
         user_state[uid] = {"flow": "supplier", "action": "editphoto_pick", "step": "name"}
-        await msg.reply_text("🖼️ 請輸入要換圖的遊戲商名稱：", reply_markup=get_advanced_keyboard())
+        await msg.reply_text("🖼️ 請輸入要換圖的遊戲商名稱：")
         return
 
     state = user_state.get(uid)
@@ -562,7 +589,6 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await msg.reply_text(
                         f"✅ 已新增 On-duty：<b>{html.escape(state['keyword'])}</b>",
                         parse_mode="HTML",
-                        reply_markup=get_main_keyboard(),
                     )
                     return
 
@@ -592,7 +618,6 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await msg.reply_text(
                         f"✅ 已更新 On-duty：<b>{html.escape(str(state['keyword']))}</b>",
                         parse_mode="HTML",
-                        reply_markup=get_main_keyboard(),
                     )
                     return
 
@@ -609,7 +634,6 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await msg.reply_text(
                     f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', text)))}</b>",
                     parse_mode="HTML",
-                    reply_markup=get_main_keyboard(),
                 )
                 return
 
@@ -650,7 +674,6 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await msg.reply_text(
                         f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>",
                         parse_mode="HTML",
-                        reply_markup=get_main_keyboard(),
                     )
                     return
 
@@ -672,7 +695,6 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await msg.reply_text(
                     f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', text)))}</b>",
                     parse_mode="HTML",
-                    reply_markup=get_main_keyboard(),
                 )
                 return
 
@@ -731,7 +753,6 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await msg.reply_text(
                     f"✅ 已更新名稱為：<b>{html.escape(text)}</b>",
                     parse_mode="HTML",
-                    reply_markup=get_main_keyboard(),
                 )
                 return
 
@@ -739,7 +760,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 supplier_sheet.update_cell(state["row_idx"], 3, text or "無")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text("✅ 已更新備註。", reply_markup=get_main_keyboard())
+                await msg.reply_text("✅ 已更新備註。")
                 return
 
             if action == "editphoto":
@@ -765,16 +786,17 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         print(f"⚠️ 刪舊圖失敗: {e}")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text("✅ 已更換圖片。", reply_markup=get_main_keyboard())
+                await msg.reply_text("✅ 已更換圖片。")
                 return
 
-    # 一般查詢：先查 On-duty（點選複製），再查 Supplier
+    # 一般查詢：先查 On-duty（中英拆分＋點選複製），再查 Supplier
     if text:
         key = text.lower()
         for row in onduty_cache:
-            if str(row.get("keyword", "")).strip().lower() == key:
-                content = html.escape(str(row.get("content", "")))
-                await msg.reply_text(f"<code>{content}</code>", parse_mode="HTML")
+            kw = str(row.get("keyword", "")).strip()
+            if kw.lower() == key:
+                content = str(row.get("content", ""))
+                await msg.reply_text(format_onduty_reply(kw, content), parse_mode="HTML")
                 return
         await send_supplier_result(update, text)
 
