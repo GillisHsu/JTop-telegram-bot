@@ -195,6 +195,11 @@ def format_copyable_lines(content: str) -> str:
         return "（無內容）"
     return "\n\n".join(f"<code>{html.escape(line)}</code>" for line in lines)
 
+def format_editable_block(content: str) -> str:
+    raw = content.strip()
+    if not raw:
+        return "（無內容）"
+    return f"<pre><code>{html.escape(raw)}</code></pre>"
 
 async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     kw = str(row.get("keyword", "")).strip()
@@ -440,12 +445,12 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "row_idx": row_idx,
         "keyword": real_kw,
     }
-    await send_msg(
-        context,
-        uid,
-        f"正在編輯 <b>{html.escape(real_kw)}</b>\n原內容（點擊單行可複製）：\n\n{format_copyable_lines(str(row.get('content', '')))}\n\n✍️ 請輸入新內容：",
-        reply_markup=cancel_btn(),
-    )
+        await send_msg(
+            context,
+            uid,
+            f"正在編輯 <b>{html.escape(real_kw)}</b>\n原內容（整塊可複製）：\n\n{format_editable_block(str(row.get('content', '')))}\n\n✍️ 請輸入新內容：",
+            reply_markup=cancel_btn(),
+        )
 
 
 async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -560,12 +565,12 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     return
                 real_kw = str(row.get("keyword", text))
                 state.update({"row_idx": row_idx, "keyword": real_kw, "step": "content"})
-                await send_msg(
-                    context,
-                    uid,
-                    f"正在編輯 <b>{html.escape(real_kw)}</b>\n原內容：\n\n{format_copyable_lines(str(row.get('content', '')))}\n\n✍️ 請輸入新內容：",
-                    reply_markup=cancel_btn(),
-                )
+                    await send_msg(
+                        context,
+                        uid,
+                        f"正在編輯 <b>{html.escape(real_kw)}</b>\n原內容（整塊可複製）：\n\n{format_editable_block(str(row.get('content', '')))}\n\n✍️ 請輸入新內容：",
+                        reply_markup=cancel_btn(),
+                    )
                 return
             if action == "edit" and step == "content":
                 if not text:
