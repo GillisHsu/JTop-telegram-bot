@@ -91,7 +91,7 @@ HELP_TEXT = (
     "/supplier [關鍵字] - 搜尋遊戲商\n"
     "/delete / /editname / /editinfo / /editphoto [名稱]\n\n"
     "<b>📝 值班常用語（On-duty）</b>\n"
-    "直接輸入關鍵字 - 查詢並逐行點選複製\n"
+    "直接輸入關鍵字 - 智慧查詢並逐行點選複製\n"
     "/duty_add / /duty_edit / /duty_del [關鍵字]"
 )
 
@@ -162,31 +162,31 @@ def ensure_cache_fresh(force: bool = False) -> None:
         refresh_cache()
 
 
-def find_supplier(name: str):
+def rank_matches(cache: list[dict], field: str, query: str):
     ensure_cache_fresh()
-    target = str(name).strip().lower()
-    exact = [
-        (i, r)
-        for i, r in enumerate(supplier_cache, start=2)
-        if str(r.get("supplier", "")).strip().lower() == target
-    ]
-    if exact:
-        return exact
-    return [
-        (i, r)
-        for i, r in enumerate(supplier_cache, start=2)
-        if target and target in str(r.get("supplier", "")).strip().lower()
-    ]
+    target = str(query).strip().lower()
+    if not target:
+        return []
+    exact, prefix, partial = [], [], []
+    for idx, row in enumerate(cache, start=2):
+        val = str(row.get(field, "")).strip()
+        low = val.lower()
+        if low == target:
+            exact.append((idx, row))
+        elif low.startswith(target):
+            prefix.append((idx, row))
+        elif len(target) >= 2 and target in low:
+            partial.append((idx, row))
+    return exact or prefix or partial
+
+
+def find_supplier(name: str):
+    return rank_matches(supplier_cache, "supplier", name)
 
 
 def find_onduty(keyword: str):
-    ensure_cache_fresh()
-    target = str(keyword).strip().lower()
-    for i, r in enumerate(onduty_cache, start=2):
-        kw = str(r.get("keyword", "")).strip().lower()
-        if kw == target or (target and target in kw):
-            return i, r
-    return None, None
+    matches = rank_matches(onduty_cache, "keyword", keyword)
+    return matches[0] if matches else (None, None)
 
 
 def format_copyable_lines(content: str) -> str:
@@ -194,6 +194,16 @@ def format_copyable_lines(content: str) -> str:
     if not lines:
         return "（無內容）"
     return "\n\n".join(f"<code>{html.escape(line)}</code>" for line in lines)
+
+
+async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
+    kw = str(row.get("keyword", "")).strip()
+    content = str(row.get("content", ""))
+    await send_msg(
+        context,
+        uid,
+        f"📋 <b>{html.escape(kw)}</b>（點擊單行可複製）\n\n{format_copyable_lines(content)}",
+    )
 
 
 def get_main_keyboard() -> ReplyKeyboardMarkup:
@@ -483,6 +493,13 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if data == "cancel_flow":
         await cancel_cmd(update, context)
         return
+    if data.startswith("duty:"):
+        try:
+            row = onduty_cache[int(data.split(":", 1)[1]) - 2]
+            await send_onduty_row(context, uid, row)
+        except Exception:
+            await send_msg(context, uid, "❌ 找不到該筆常用語，請重新查詢。")
+        return
     if data.startswith("sup:"):
         try:
             row = supplier_cache[int(data.split(":", 1)[1]) - 2]
@@ -640,17 +657,31 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 return
 
     if text:
-        key = text.lower()
-        for row in onduty_cache:
-            kw = str(row.get("keyword", "")).strip()
-            if kw.lower() == key:
-                await send_msg(
-                    context,
-                    uid,
-                    f"📋 <b>{html.escape(kw)}</b>（點擊單行可複製）\n\n{format_copyable_lines(str(row.get('content', '')))}",
-                )
-                return
-        await send_supplier_result(context, uid, text)
+        duty_hits = rank_matches(onduty_cache, "keyword", text)
+        sup_hits = rank_matches(supplier_cache, "supplier", text)
+
+        if len(duty_hits) == 1 and not sup_hits:
+            await send_onduty_row(context, uid, duty_hits[0][1])
+            return
+        if len(sup_hits) == 1 and not duty_hits:
+            await reply_supplier_row(context, uid, sup_hits[0][1])
+            return
+        if duty_hits or sup_hits:
+            buttons = [
+                [InlineKeyboardButton(f"📝 {str(r.get('keyword', '')).strip()}", callback_data=f"duty:{idx}")]
+                for idx, r in duty_hits[:5]
+            ] + [
+                [InlineKeyboardButton(f"🎮 {str(r.get('supplier', '')).strip()}", callback_data=f"sup:{idx}")]
+                for idx, r in sup_hits[:5]
+            ]
+            await send_msg(
+                context,
+                uid,
+                "找到多筆相近資料，請選擇：",
+                reply_markup=InlineKeyboardMarkup(buttons),
+            )
+            return
+        await send_msg(context, uid, f"❌ 找不到「{html.escape(text)}」（Supplier 與 On-duty 皆無符合）")
 
 
 # ================= 5. Webhook 啟動 =================
