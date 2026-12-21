@@ -361,22 +361,32 @@ async def start_supplier_edit(context: ContextTypes.DEFAULT_TYPE, uid: int, acti
         )
 
 
-def make_supplier_cmd(action: str, usage: str):
+SUPPLIER_PICK_PROMPTS = {
+    "delete": ("del", "🗑️ 請輸入要刪除的遊戲商名稱："),
+    "editname": ("editname_pick", "✏️ 請輸入要修改名稱的遊戲商名稱："),
+    "editinfo": ("editinfo_pick", "📝 請輸入要修改備註的遊戲商名稱："),
+    "editphoto": ("editphoto_pick", "🖼️ 請輸入要更換圖片的遊戲商名稱："),
+}
+
+
+def make_supplier_cmd(action: str):
     async def cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         uid = update.effective_chat.id
         name = " ".join(context.args).strip()
         if not name:
-            await send_msg(context, uid, usage)
+            pick_action, prompt = SUPPLIER_PICK_PROMPTS[action]
+            user_state[uid] = {"flow": "supplier", "action": pick_action, "step": "name"}
+            await send_msg(context, uid, prompt, reply_markup=cancel_btn())
             return
         await start_supplier_edit(context, uid, action, name)
 
     return cmd
 
 
-delete_cmd = make_supplier_cmd("delete", "用法：/delete [名稱]")
-editname_cmd = make_supplier_cmd("editname", "用法：/editname [名稱]")
-editinfo_cmd = make_supplier_cmd("editinfo", "用法：/editinfo [名稱]")
-editphoto_cmd = make_supplier_cmd("editphoto", "用法：/editphoto [名稱]")
+delete_cmd = make_supplier_cmd("delete")
+editname_cmd = make_supplier_cmd("editname")
+editinfo_cmd = make_supplier_cmd("editinfo")
+editphoto_cmd = make_supplier_cmd("editphoto")
 
 
 async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
