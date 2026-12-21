@@ -12,7 +12,13 @@ import cloudinary.api
 import cloudinary.uploader
 import gspread
 from oauth2client.service_account import ServiceAccountCredentials
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, Update
+from telegram import (
+    BotCommand,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    ReplyKeyboardMarkup,
+    Update,
+)
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -57,6 +63,22 @@ user_state: dict[int, dict] = {}
 supplier_cache: list[dict] = []
 onduty_cache: list[dict] = []
 last_cache_sync: float = 0.0
+
+BOT_COMMANDS = [
+    BotCommand("start", "開啟主選單與說明書"),
+    BotCommand("help", "顯示使用說明書"),
+    BotCommand("cancel", "終止目前流程"),
+    BotCommand("refresh", "強制同步雙分頁快取"),
+    BotCommand("add", "新增遊戲商"),
+    BotCommand("supplier", "查詢遊戲商"),
+    BotCommand("delete", "刪除遊戲商"),
+    BotCommand("editname", "修改遊戲商名稱"),
+    BotCommand("editinfo", "修改遊戲商備註"),
+    BotCommand("editphoto", "更換遊戲商圖片"),
+    BotCommand("duty_add", "新增值班常用語"),
+    BotCommand("duty_edit", "編輯值班常用語"),
+    BotCommand("duty_del", "刪除值班常用語"),
+]
 
 
 # ================= 2. 雙分頁快取與工具函式 =================
@@ -182,7 +204,7 @@ def get_advanced_keyboard() -> ReplyKeyboardMarkup:
 # ================= 3. 說明書與通用指令 =================
 HELP_TEXT = (
     "<b>📖 機器人使用說明書</b>\n"
-    "你可以點擊下方選單按鈕操作，或直接輸入指令（資料會自動定時同步）。\n\n"
+    "你可以點擊下方選單按鈕操作，或輸入 / 查看指令（資料會自動定時同步）。\n\n"
     "<b>📌 通用指令</b>\n"
     "/start 或 /help - 顯示此說明與主選單\n"
     "/cancel - 終止目前流程\n"
@@ -931,6 +953,7 @@ async def main() -> None:
 
     await ptb_app.initialize()
     await ptb_app.start()
+    await ptb_app.bot.set_my_commands(BOT_COMMANDS)
     await ptb_app.bot.set_webhook(
         url=f"{WEBHOOK_URL}{WEBHOOK_PATH}",
         secret_token=WEBHOOK_SECRET,
