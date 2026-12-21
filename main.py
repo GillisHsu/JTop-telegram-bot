@@ -136,31 +136,25 @@ def find_in_onduty_cache(keyword: str):
     return None, None
 
 
-def split_zh_en(content: str) -> tuple[str, str]:
-    raw = content.strip()
-    for sep in ("\n|||\n", "|||", "\n---\n", "\n===\n"):
-        if sep in raw:
-            zh, en = raw.split(sep, 1)
-            return zh.strip(), en.strip()
+def format_onduty_reply(keyword: str, content: str) -> str:
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    if not lines:
+        return f"📋 <b>{html.escape(keyword)}</b>（無內容）"
 
-    lines = [line.strip() for line in raw.splitlines() if line.strip()]
     zh_lines, en_lines = [], []
     for line in lines:
+        coded = f"<code>{html.escape(line)}</code>"
         if any("\u4e00" <= ch <= "\u9fff" for ch in line):
-            zh_lines.append(line)
+            zh_lines.append(coded)
         else:
-            en_lines.append(line)
-    return "\n".join(zh_lines), "\n".join(en_lines)
+            en_lines.append(coded)
 
-
-def format_onduty_reply(keyword: str, content: str) -> str:
-    zh, en = split_zh_en(content)
-    parts = [f"<b>{html.escape(keyword)}</b>"]
-    if zh and en:
-        parts.append(f"🇹🇼 中文（點選複製）\n<code>{html.escape(zh)}</code>")
-        parts.append(f"🇺🇸 英文（點選複製）\n<code>{html.escape(en)}</code>")
+    parts = [f"📋 <b>{html.escape(keyword)}</b>（點擊單行可複製）"]
+    if zh_lines and en_lines:
+        parts.append("🇹🇼 中文\n" + "\n".join(zh_lines))
+        parts.append("🇺🇸 英文\n" + "\n".join(en_lines))
     else:
-        parts.append(f"📋 常用語（點選複製）\n<code>{html.escape(content.strip())}</code>")
+        parts.extend(zh_lines or en_lines)
     return "\n\n".join(parts)
 
 
@@ -211,7 +205,7 @@ HELP_TEXT = (
     "/editinfo [名稱] - 修改遊戲商備註\n"
     "/editphoto [名稱] - 更換遊戲商圖片\n\n"
     "<b>📝 值班常用語（分頁：On-duty）</b>\n"
-    "直接輸入關鍵字 - 查詢並點選複製常用語（中英分開）\n"
+    "直接輸入關鍵字 - 查詢並逐行點選複製常用語\n"
     "/duty_add [關鍵字] - 新增常用語\n"
     "/duty_edit [關鍵字] - 編輯常用語內容\n"
     "/duty_del [關鍵字] - 刪除常用語"
@@ -235,16 +229,19 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     uid = update.effective_chat.id
     user_state.pop(uid, None)
-    await update.effective_message.reply_text(
-        "⛔ 已終止目前流程。",
+    await context.bot.send_message(
+        chat_id=uid,
+        text="⛔ 已終止目前流程。",
         reply_markup=get_main_keyboard(),
     )
 
 
 async def refresh_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    uid = update.effective_chat.id
     ensure_cache_fresh(force=True)
-    await update.effective_message.reply_text(
-        f"🔄 已同步：Supplier {len(supplier_cache)} 筆 / On-duty {len(onduty_cache)} 筆"
+    await context.bot.send_message(
+        chat_id=uid,
+        text=f"🔄 已同步：Supplier {len(supplier_cache)} 筆 / On-duty {len(onduty_cache)} 筆",
     )
 
 
@@ -254,28 +251,33 @@ async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     name = " ".join(context.args).strip()
     if name:
         user_state[uid] = {"flow": "supplier", "action": "add", "step": "photo", "name": name}
-        await update.effective_message.reply_text(
-            f"已記錄遊戲商名稱：<b>{html.escape(name)}</b>\n📷 請傳送遊戲商群組圖片：",
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"已記錄遊戲商名稱：<b>{html.escape(name)}</b>\n📷 請傳送遊戲商群組圖片：",
             parse_mode="HTML",
         )
     else:
         user_state[uid] = {"flow": "supplier", "action": "add", "step": "name"}
-        await update.effective_message.reply_text("✍️ 請先輸入新遊戲商名稱：")
+        await context.bot.send_message(chat_id=uid, text="✍️ 請先輸入新遊戲商名稱：")
 
 
 async def supplier_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    uid = update.effective_chat.id
     kw = " ".join(context.args).strip()
     if not kw:
-        await update.effective_message.reply_text("用法：/supplier [關鍵字]")
+        await context.bot.send_message(chat_id=uid, text="用法：/supplier [關鍵字]")
         return
-    await send_supplier_result(update, kw)
+    await send_supplier_result(context, uid, kw)
 
 
-async def send_supplier_result(update: Update, kw: str) -> None:
+async def send_supplier_result(context: ContextTypes.DEFAULT_TYPE, uid: int, kw: str) -> None:
     matches = find_in_supplier_cache(kw)
-    msg = update.effective_message
     if not matches:
-        await msg.reply_text(f"❌ 找不到遊戲商「{html.escape(kw)}」", parse_mode="HTML")
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"❌ 找不到遊戲商「{html.escape(kw)}」",
+            parse_mode="HTML",
+        )
         return
 
     if len(matches) > 1:
@@ -288,36 +290,45 @@ async def send_supplier_result(update: Update, kw: str) -> None:
             ]
             for idx, row in matches[:10]
         ]
-        await msg.reply_text(
-            "請選擇遊戲商：",
+        await context.bot.send_message(
+            chat_id=uid,
+            text="請選擇遊戲商：",
             reply_markup=InlineKeyboardMarkup(buttons),
         )
         return
 
     _, row = matches[0]
-    await reply_supplier_row(msg, row)
+    await reply_supplier_row(context, uid, row)
 
 
-async def reply_supplier_row(msg, row: dict) -> None:
+async def reply_supplier_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     name = html.escape(str(row.get("supplier", "")))
     info = html.escape(str(row.get("info", "") or "無"))
     image_url = str(row.get("image_url", "")).strip()
     caption = f"<b>{name}</b>\n備註：{info}"
     if image_url:
-        await msg.reply_photo(photo=image_url, caption=caption, parse_mode="HTML")
+        await context.bot.send_photo(
+            chat_id=uid,
+            photo=image_url,
+            caption=caption,
+            parse_mode="HTML",
+        )
     else:
-        await msg.reply_text(caption, parse_mode="HTML")
+        await context.bot.send_message(chat_id=uid, text=caption, parse_mode="HTML")
 
 
 async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    uid = update.effective_chat.id
     name = " ".join(context.args).strip()
     if not name:
-        await update.effective_message.reply_text("用法：/delete [名稱]")
+        await context.bot.send_message(chat_id=uid, text="用法：/delete [名稱]")
         return
     matches = find_in_supplier_cache(name)
     if not matches:
-        await update.effective_message.reply_text(
-            f"❌ 找不到「{html.escape(name)}」", parse_mode="HTML"
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"❌ 找不到「{html.escape(name)}」",
+            parse_mode="HTML",
         )
         return
 
@@ -330,75 +341,84 @@ async def delete_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         except Exception as e:
             print(f"⚠️ 刪圖失敗: {e}")
     refresh_cache()
-    await update.effective_message.reply_text(
-        f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', name)))}</b>",
+    await context.bot.send_message(
+        chat_id=uid,
+        text=f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', name)))}</b>",
         parse_mode="HTML",
     )
 
 
 async def editname_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    uid = update.effective_chat.id
     name = " ".join(context.args).strip()
     if not name:
-        await update.effective_message.reply_text("用法：/editname [名稱]")
+        await context.bot.send_message(chat_id=uid, text="用法：/editname [名稱]")
         return
     matches = find_in_supplier_cache(name)
     if not matches:
-        await update.effective_message.reply_text(
-            f"❌ 找不到「{html.escape(name)}」", parse_mode="HTML"
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"❌ 找不到「{html.escape(name)}」",
+            parse_mode="HTML",
         )
         return
     row_idx, row = matches[0]
-    uid = update.effective_chat.id
     user_state[uid] = {
         "flow": "supplier",
         "action": "editname",
         "row_idx": row_idx,
         "old_name": row.get("supplier", name),
     }
-    await update.effective_message.reply_text(
-        f"✍️ 請輸入 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新名稱：",
+    await context.bot.send_message(
+        chat_id=uid,
+        text=f"✍️ 請輸入 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新名稱：",
         parse_mode="HTML",
     )
 
 
 async def editinfo_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    uid = update.effective_chat.id
     name = " ".join(context.args).strip()
     if not name:
-        await update.effective_message.reply_text("用法：/editinfo [名稱]")
+        await context.bot.send_message(chat_id=uid, text="用法：/editinfo [名稱]")
         return
     matches = find_in_supplier_cache(name)
     if not matches:
-        await update.effective_message.reply_text(
-            f"❌ 找不到「{html.escape(name)}」", parse_mode="HTML"
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"❌ 找不到「{html.escape(name)}」",
+            parse_mode="HTML",
         )
         return
     row_idx, row = matches[0]
-    uid = update.effective_chat.id
     user_state[uid] = {
         "flow": "supplier",
         "action": "editinfo",
         "row_idx": row_idx,
         "name": row.get("supplier", name),
     }
-    await update.effective_message.reply_text(
-        f"✍️ 請輸入 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新備註：",
+    await context.bot.send_message(
+        chat_id=uid,
+        text=f"✍️ 請輸入 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新備註：",
         parse_mode="HTML",
     )
 
 
 async def editphoto_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    uid = update.effective_chat.id
     name = " ".join(context.args).strip()
     if not name:
-        await update.effective_message.reply_text("用法：/editphoto [名稱]")
+        await context.bot.send_message(chat_id=uid, text="用法：/editphoto [名稱]")
         return
     matches = find_in_supplier_cache(name)
     if not matches:
-        await update.effective_message.reply_text(
-            f"❌ 找不到「{html.escape(name)}」", parse_mode="HTML"
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"❌ 找不到「{html.escape(name)}」",
+            parse_mode="HTML",
         )
         return
     row_idx, row = matches[0]
-    uid = update.effective_chat.id
     user_state[uid] = {
         "flow": "supplier",
         "action": "editphoto",
@@ -406,8 +426,9 @@ async def editphoto_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "name": row.get("supplier", name),
         "old_public_id": extract_public_id_from_url(str(row.get("image_url", "")).strip()),
     }
-    await update.effective_message.reply_text(
-        f"📷 請傳送 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新圖片：",
+    await context.bot.send_message(
+        chat_id=uid,
+        text=f"📷 請傳送 <b>{html.escape(str(row.get('supplier', name)))}</b> 的新圖片：",
         parse_mode="HTML",
     )
 
@@ -423,13 +444,14 @@ async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             "step": "content",
             "keyword": kw,
         }
-        await update.effective_message.reply_text(
-            f"已記錄關鍵字：<b>{html.escape(kw)}</b>\n✍️ 請輸入常用語內容：",
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"已記錄關鍵字：<b>{html.escape(kw)}</b>\n✍️ 請輸入常用語內容：",
             parse_mode="HTML",
         )
     else:
         user_state[uid] = {"flow": "onduty", "action": "add", "step": "keyword"}
-        await update.effective_message.reply_text("✍️ 請輸入要新增的 On-duty 關鍵字：")
+        await context.bot.send_message(chat_id=uid, text="✍️ 請輸入要新增的 On-duty 關鍵字：")
 
 
 async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -437,13 +459,15 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
-        await update.effective_message.reply_text("✏️ 請輸入要編輯的 On-duty 關鍵字：")
+        await context.bot.send_message(chat_id=uid, text="✏️ 請輸入要編輯的 On-duty 關鍵字：")
         return
 
     row_idx, row = find_in_onduty_cache(kw)
     if not row_idx:
-        await update.effective_message.reply_text(
-            f"❌ 找不到關鍵字「{html.escape(kw)}」", parse_mode="HTML"
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"❌ 找不到關鍵字「{html.escape(kw)}」",
+            parse_mode="HTML",
         )
         return
 
@@ -454,8 +478,9 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "row_idx": row_idx,
         "keyword": row.get("keyword", kw),
     }
-    await update.effective_message.reply_text(
-        f"正在編輯 <b>{html.escape(str(row.get('keyword', kw)))}</b>\n✍️ 請輸入新的常用語內容：",
+    await context.bot.send_message(
+        chat_id=uid,
+        text=f"正在編輯 <b>{html.escape(str(row.get('keyword', kw)))}</b>\n✍️ 請輸入新的常用語內容：",
         parse_mode="HTML",
     )
 
@@ -465,20 +490,23 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "del", "step": "keyword"}
-        await update.effective_message.reply_text("🗑️ 請輸入要刪除的 On-duty 關鍵字：")
+        await context.bot.send_message(chat_id=uid, text="🗑️ 請輸入要刪除的 On-duty 關鍵字：")
         return
 
     row_idx, row = find_in_onduty_cache(kw)
     if not row_idx:
-        await update.effective_message.reply_text(
-            f"❌ 找不到關鍵字「{html.escape(kw)}」", parse_mode="HTML"
+        await context.bot.send_message(
+            chat_id=uid,
+            text=f"❌ 找不到關鍵字「{html.escape(kw)}」",
+            parse_mode="HTML",
         )
         return
 
     onduty_sheet.delete_rows(row_idx)
     refresh_cache()
-    await update.effective_message.reply_text(
-        f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', kw)))}</b>",
+    await context.bot.send_message(
+        chat_id=uid,
+        text=f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', kw)))}</b>",
         parse_mode="HTML",
     )
 
@@ -488,14 +516,18 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     query = update.callback_query
     await query.answer()
     ensure_cache_fresh()
+    uid = update.effective_chat.id
     data = query.data or ""
     if data.startswith("sup:"):
         try:
             row_idx = int(data.split(":", 1)[1])
             row = supplier_cache[row_idx - 2]
-            await reply_supplier_row(query.message, row)
+            await reply_supplier_row(context, uid, row)
         except Exception:
-            await query.message.reply_text("❌ 找不到該筆資料，請重新查詢。")
+            await context.bot.send_message(
+                chat_id=uid,
+                text="❌ 找不到該筆資料，請重新查詢。",
+            )
 
 
 async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -510,21 +542,33 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     # 層級切換按鈕（僅此三顆帶鍵盤）
     if text == "⬅️ 返回主選單":
         user_state.pop(uid, None)
-        await msg.reply_text("已返回主選單。", reply_markup=get_main_keyboard())
+        await context.bot.send_message(
+            chat_id=uid,
+            text="已返回主選單。",
+            reply_markup=get_main_keyboard(),
+        )
         return
     if text == "值班常用語管理":
         user_state.pop(uid, None)
-        await msg.reply_text("請選擇 On-duty 操作：", reply_markup=get_onduty_keyboard())
+        await context.bot.send_message(
+            chat_id=uid,
+            text="請選擇 On-duty 操作：",
+            reply_markup=get_onduty_keyboard(),
+        )
         return
     if text == "遊戲商管理":
         user_state.pop(uid, None)
-        await msg.reply_text("請選擇 Supplier 進階管理：", reply_markup=get_advanced_keyboard())
+        await context.bot.send_message(
+            chat_id=uid,
+            text="請選擇 Supplier 進階管理：",
+            reply_markup=get_advanced_keyboard(),
+        )
         return
 
     # 主選單快捷鍵
     if text == "新增遊戲商":
         user_state[uid] = {"flow": "supplier", "action": "add", "step": "name"}
-        await msg.reply_text("✍️ 請先輸入新遊戲商名稱：")
+        await context.bot.send_message(chat_id=uid, text="✍️ 請先輸入新遊戲商名稱：")
         return
     if text == "終止目前流程":
         await cancel_cmd(update, context)
@@ -533,33 +577,33 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     # On-duty 子選單快捷鍵
     if text == "➕ 新增常用語":
         user_state[uid] = {"flow": "onduty", "action": "add", "step": "keyword"}
-        await msg.reply_text("✍️ 請輸入要新增的 On-duty 關鍵字：")
+        await context.bot.send_message(chat_id=uid, text="✍️ 請輸入要新增的 On-duty 關鍵字：")
         return
     if text == "✏️ 編輯常用語":
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
-        await msg.reply_text("✏️ 請輸入要編輯的 On-duty 關鍵字：")
+        await context.bot.send_message(chat_id=uid, text="✏️ 請輸入要編輯的 On-duty 關鍵字：")
         return
     if text == "🗑️ 刪除常用語":
         user_state[uid] = {"flow": "onduty", "action": "del", "step": "keyword"}
-        await msg.reply_text("🗑️ 請輸入要刪除的 On-duty 關鍵字：")
+        await context.bot.send_message(chat_id=uid, text="🗑️ 請輸入要刪除的 On-duty 關鍵字：")
         return
 
     # Supplier 進階管理子選單快捷鍵
     if text == "🗑️ 刪除遊戲商":
         user_state[uid] = {"flow": "supplier", "action": "del", "step": "name"}
-        await msg.reply_text("🗑️ 請輸入要刪除的遊戲商名稱：")
+        await context.bot.send_message(chat_id=uid, text="🗑️ 請輸入要刪除的遊戲商名稱：")
         return
     if text == "✏️ 改名稱":
         user_state[uid] = {"flow": "supplier", "action": "editname_pick", "step": "name"}
-        await msg.reply_text("✏️ 請輸入要改名的遊戲商名稱：")
+        await context.bot.send_message(chat_id=uid, text="✏️ 請輸入要改名的遊戲商名稱：")
         return
     if text == "📝 改備註":
         user_state[uid] = {"flow": "supplier", "action": "editinfo_pick", "step": "name"}
-        await msg.reply_text("📝 請輸入要改備註的遊戲商名稱：")
+        await context.bot.send_message(chat_id=uid, text="📝 請輸入要改備註的遊戲商名稱：")
         return
     if text == "🖼️ 換圖片":
         user_state[uid] = {"flow": "supplier", "action": "editphoto_pick", "step": "name"}
-        await msg.reply_text("🖼️ 請輸入要換圖的遊戲商名稱：")
+        await context.bot.send_message(chat_id=uid, text="🖼️ 請輸入要換圖的遊戲商名稱：")
         return
 
     state = user_state.get(uid)
@@ -573,21 +617,26 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             if action == "add":
                 if step == "keyword":
                     if not text:
-                        await msg.reply_text("❌ 關鍵字不可為空，請重新輸入：")
+                        await context.bot.send_message(
+                            chat_id=uid, text="❌ 關鍵字不可為空，請重新輸入："
+                        )
                         return
                     state["keyword"] = text
                     state["step"] = "content"
-                    await msg.reply_text("✍️ 請輸入常用語內容：")
+                    await context.bot.send_message(chat_id=uid, text="✍️ 請輸入常用語內容：")
                     return
                 if step == "content":
                     if not text:
-                        await msg.reply_text("❌ 內容不可為空，請重新輸入：")
+                        await context.bot.send_message(
+                            chat_id=uid, text="❌ 內容不可為空，請重新輸入："
+                        )
                         return
                     onduty_sheet.append_row([state["keyword"], text])
                     refresh_cache()
                     user_state.pop(uid, None)
-                    await msg.reply_text(
-                        f"✅ 已新增 On-duty：<b>{html.escape(state['keyword'])}</b>",
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"✅ 已新增 On-duty：<b>{html.escape(state['keyword'])}</b>",
                         parse_mode="HTML",
                     )
                     return
@@ -596,27 +645,33 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if step == "keyword":
                     row_idx, row = find_in_onduty_cache(text)
                     if not row_idx:
-                        await msg.reply_text(
-                            f"❌ 找不到關鍵字「{html.escape(text)}」", parse_mode="HTML"
+                        await context.bot.send_message(
+                            chat_id=uid,
+                            text=f"❌ 找不到關鍵字「{html.escape(text)}」",
+                            parse_mode="HTML",
                         )
                         return
                     state["row_idx"] = row_idx
                     state["keyword"] = row.get("keyword", text)
                     state["step"] = "content"
-                    await msg.reply_text(
-                        f"✍️ 請輸入 <b>{html.escape(str(state['keyword']))}</b> 的新內容：",
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"✍️ 請輸入 <b>{html.escape(str(state['keyword']))}</b> 的新內容：",
                         parse_mode="HTML",
                     )
                     return
                 if step == "content":
                     if not text:
-                        await msg.reply_text("❌ 內容不可為空，請重新輸入：")
+                        await context.bot.send_message(
+                            chat_id=uid, text="❌ 內容不可為空，請重新輸入："
+                        )
                         return
                     onduty_sheet.update_cell(state["row_idx"], 2, text)
                     refresh_cache()
                     user_state.pop(uid, None)
-                    await msg.reply_text(
-                        f"✅ 已更新 On-duty：<b>{html.escape(str(state['keyword']))}</b>",
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"✅ 已更新 On-duty：<b>{html.escape(str(state['keyword']))}</b>",
                         parse_mode="HTML",
                     )
                     return
@@ -624,15 +679,18 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             if action == "del" and step == "keyword":
                 row_idx, row = find_in_onduty_cache(text)
                 if not row_idx:
-                    await msg.reply_text(
-                        f"❌ 找不到關鍵字「{html.escape(text)}」", parse_mode="HTML"
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"❌ 找不到關鍵字「{html.escape(text)}」",
+                        parse_mode="HTML",
                     )
                     return
                 onduty_sheet.delete_rows(row_idx)
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text(
-                    f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', text)))}</b>",
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text=f"🗑️ 已刪除 On-duty：<b>{html.escape(str(row.get('keyword', text)))}</b>",
                     parse_mode="HTML",
                 )
                 return
@@ -642,15 +700,19 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             if action == "add":
                 if step == "name":
                     if not text:
-                        await msg.reply_text("❌ 名稱不可為空，請重新輸入：")
+                        await context.bot.send_message(
+                            chat_id=uid, text="❌ 名稱不可為空，請重新輸入："
+                        )
                         return
                     state["name"] = text
                     state["step"] = "photo"
-                    await msg.reply_text("📷 請傳送遊戲商群組圖片：")
+                    await context.bot.send_message(chat_id=uid, text="📷 請傳送遊戲商群組圖片：")
                     return
                 if step == "photo":
                     if not msg.photo:
-                        await msg.reply_text("❌ 請傳送圖片（或輸入 /cancel 取消）：")
+                        await context.bot.send_message(
+                            chat_id=uid, text="❌ 請傳送圖片（或輸入 /cancel 取消）："
+                        )
                         return
                     tg_file = await msg.photo[-1].get_file()
                     buf = io.BytesIO()
@@ -664,15 +726,18 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     )
                     state["image_url"] = upload_res["secure_url"]
                     state["step"] = "info"
-                    await msg.reply_text("📝 請輸入備註（無備註請輸入「無」）：")
+                    await context.bot.send_message(
+                        chat_id=uid, text="📝 請輸入備註（無備註請輸入「無」）："
+                    )
                     return
                 if step == "info":
                     info = text or "無"
                     supplier_sheet.append_row([state["name"], state["image_url"], info])
                     refresh_cache()
                     user_state.pop(uid, None)
-                    await msg.reply_text(
-                        f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>",
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>",
                         parse_mode="HTML",
                     )
                     return
@@ -680,7 +745,11 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             if action == "del":
                 matches = find_in_supplier_cache(text)
                 if not matches:
-                    await msg.reply_text(f"❌ 找不到「{html.escape(text)}」", parse_mode="HTML")
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"❌ 找不到「{html.escape(text)}」",
+                        parse_mode="HTML",
+                    )
                     return
                 row_idx, row = matches[0]
                 public_id = extract_public_id_from_url(str(row.get("image_url", "")).strip())
@@ -692,8 +761,9 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         print(f"⚠️ 刪圖失敗: {e}")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text(
-                    f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', text)))}</b>",
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text=f"🗑️ 已刪除遊戲商：<b>{html.escape(str(row.get('supplier', text)))}</b>",
                     parse_mode="HTML",
                 )
                 return
@@ -701,7 +771,11 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             if action in ("editname_pick", "editinfo_pick", "editphoto_pick"):
                 matches = find_in_supplier_cache(text)
                 if not matches:
-                    await msg.reply_text(f"❌ 找不到「{html.escape(text)}」", parse_mode="HTML")
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"❌ 找不到「{html.escape(text)}」",
+                        parse_mode="HTML",
+                    )
                     return
                 row_idx, row = matches[0]
                 sup_name = str(row.get("supplier", text))
@@ -712,8 +786,9 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         "row_idx": row_idx,
                         "old_name": sup_name,
                     }
-                    await msg.reply_text(
-                        f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新名稱：",
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新名稱：",
                         parse_mode="HTML",
                     )
                 elif action == "editinfo_pick":
@@ -723,8 +798,9 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         "row_idx": row_idx,
                         "name": sup_name,
                     }
-                    await msg.reply_text(
-                        f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新備註：",
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"✍️ 請輸入 <b>{html.escape(sup_name)}</b> 的新備註：",
                         parse_mode="HTML",
                     )
                 else:
@@ -737,21 +813,23 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                             str(row.get("image_url", "")).strip()
                         ),
                     }
-                    await msg.reply_text(
-                        f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：",
+                    await context.bot.send_message(
+                        chat_id=uid,
+                        text=f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：",
                         parse_mode="HTML",
                     )
                 return
 
             if action == "editname":
                 if not text:
-                    await msg.reply_text("❌ 新名稱不可為空：")
+                    await context.bot.send_message(chat_id=uid, text="❌ 新名稱不可為空：")
                     return
                 supplier_sheet.update_cell(state["row_idx"], 1, text)
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text(
-                    f"✅ 已更新名稱為：<b>{html.escape(text)}</b>",
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text=f"✅ 已更新名稱為：<b>{html.escape(text)}</b>",
                     parse_mode="HTML",
                 )
                 return
@@ -760,12 +838,14 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 supplier_sheet.update_cell(state["row_idx"], 3, text or "無")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text("✅ 已更新備註。")
+                await context.bot.send_message(chat_id=uid, text="✅ 已更新備註。")
                 return
 
             if action == "editphoto":
                 if not msg.photo:
-                    await msg.reply_text("❌ 請傳送新圖片（或輸入 /cancel 取消）：")
+                    await context.bot.send_message(
+                        chat_id=uid, text="❌ 請傳送新圖片（或輸入 /cancel 取消）："
+                    )
                     return
                 tg_file = await msg.photo[-1].get_file()
                 buf = io.BytesIO()
@@ -786,19 +866,23 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                         print(f"⚠️ 刪舊圖失敗: {e}")
                 refresh_cache()
                 user_state.pop(uid, None)
-                await msg.reply_text("✅ 已更換圖片。")
+                await context.bot.send_message(chat_id=uid, text="✅ 已更換圖片。")
                 return
 
-    # 一般查詢：先查 On-duty（中英拆分＋點選複製），再查 Supplier
+    # 一般查詢：先查 On-duty（不帶引用、逐行複製），再查 Supplier
     if text:
         key = text.lower()
         for row in onduty_cache:
             kw = str(row.get("keyword", "")).strip()
             if kw.lower() == key:
                 content = str(row.get("content", ""))
-                await msg.reply_text(format_onduty_reply(kw, content), parse_mode="HTML")
+                await context.bot.send_message(
+                    chat_id=uid,
+                    text=format_onduty_reply(kw, content),
+                    parse_mode="HTML",
+                )
                 return
-        await send_supplier_result(update, text)
+        await send_supplier_result(context, uid, text)
 
 
 # ================= 7. Webhook 啟動 =================
