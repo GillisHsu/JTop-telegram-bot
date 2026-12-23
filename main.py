@@ -335,16 +335,6 @@ async def upload_tg_photo(msg, name: str) -> str:
 # ================= 3. 指令 =================
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     uid = update.effective_chat.id
-    # 先送一則極短訊息移除舊的底部鍵盤（若原本有顯示），再送可置頂的主選單
-    cleanup = await context.bot.send_message(
-        chat_id=uid,
-        text="已切換為置頂按鈕選單。",
-        reply_markup=ReplyKeyboardRemove(),
-    )
-    try:
-        await cleanup.delete()
-    except Exception:
-        pass
     await send_msg(context, uid, HELP_TEXT, reply_markup=get_start_keyboard())
 
 
