@@ -207,7 +207,6 @@ def format_copyable_lines(content: str) -> str:
     if not raw:
         return "（無內容）"
 
-    # 先依空行分段，每段內保留單行換行，再做 HTML 跳脫
     blocks = [b.strip() for b in re.split(r"\n\s*\n", raw) if b.strip()]
     if not blocks:
         return "（無內容）"
@@ -215,12 +214,15 @@ def format_copyable_lines(content: str) -> str:
     formatted = []
     for block in blocks:
         lines = [line.strip() for line in block.splitlines() if line.strip()]
-        if lines:
-            safe_block = "<br>".join(html.escape(line) for line in lines) if False else "\n".join(
-                html.escape(line) for line in lines
-            )
-            formatted.append(f"<code>{safe_block}</code>")
-    return "\n\n".join(formatted)
+        if not lines:
+            continue
+        if len(lines) == 1:
+            formatted.append(f"<code>{html.escape(lines[0])}</code>")
+        else:
+            safe_block = "\n".join(html.escape(line) for line in lines)
+            formatted.append(f"<pre>{safe_block}</pre>")
+
+    return "\n\n".join(formatted) if formatted else "（無內容）"
 
 
 def format_editable_block(content: str) -> str:
