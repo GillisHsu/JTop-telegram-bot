@@ -194,10 +194,19 @@ def find_onduty(keyword: str):
 
 
 def format_copyable_lines(content: str) -> str:
-    lines = [line.strip() for line in content.splitlines() if line.strip()]
-    if not lines:
+    raw = content.replace("\r\n", "\n").strip()
+    if not raw:
         return "（無內容）"
-    return "\n\n".join(f"<code>{html.escape(line)}</code>" for line in lines)
+
+    blocks = [
+        "\n".join(line.strip() for line in block.splitlines() if line.strip())
+        for block in re.split(r"\n\s*\n", raw)
+    ]
+    blocks = [b for b in blocks if b]
+    if not blocks:
+        return "（無內容）"
+
+    return "\n\n".join(f"<code>{html.escape(block)}</code>" for block in blocks)
 
 
 def format_editable_block(content: str) -> str:
