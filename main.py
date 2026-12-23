@@ -265,7 +265,46 @@ def build_duty_edit_prompt(real_kw: str, content: str) -> str:
 
 
 def build_duty_editkw_prompt(real_kw: str) -> str:
-    return f"正在修改關鍵字：<code>{html.escape(real_kw)}</code>\n✍️ 請輸入新關鍵字："
+    return (
+        f"正在修改關鍵字：\n{format_editable_block(real_kw)}\n"
+        f"✍️ 請輸入新關鍵字："
+    )
+
+
+async def prompt_duty_editkw_by_row(
+    context: ContextTypes.DEFAULT_TYPE, uid: int, state: dict, row: dict
+) -> None:
+    real_kw = str(row.get("keyword", "")).strip()
+    state.update({"row_idx": int(row["_row"]), "keyword": real_kw, "step": "keyword_new"})
+    await send_msg(context, uid, build_duty_editkw_prompt(real_kw), reply_markup=cancel_btn())
+
+
+async def start_duty_editkw_lookup(
+    context: ContextTypes.DEFAULT_TYPE, uid: int, kw: str, state: dict | None = None
+) -> None:
+    matches = rank_matches(onduty_cache, "keyword", kw)
+    if not matches:
+        await send_msg(
+            context, uid, f"❌ 找不到「{html.escape(kw)}」", reply_markup=cancel_btn()
+        )
+        return
+    if len(matches) == 1:
+        cur_state = state if state is not None else {"flow": "onduty", "action": "editkw"}
+        user_state[uid] = cur_state
+        await prompt_duty_editkw_by_row(context, uid, cur_state, matches[0][1])
+        return
+
+    rows = [
+        [(f"🏷️ {str(r.get('keyword', '')).strip()[:22]}", f"editkw_pick:{pos}")]
+        for pos, r in matches[:8]
+    ]
+    rows.append([("⛔ 終止流程", "cancel_flow")])
+    await send_msg(
+        context,
+        uid,
+        "找到多筆相近關鍵字，請選擇要修改哪一筆：",
+        reply_markup=inline_keyboard(rows),
+    )
 
 
 async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
@@ -562,19 +601,7 @@ async def duty_editkw_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         user_state[uid] = {"flow": "onduty", "action": "editkw", "step": "keyword"}
         await send_msg(context, uid, "🏷️ 請輸入要修改名稱的 On-duty 關鍵字：", reply_markup=cancel_btn())
         return
-    _, row = find_onduty(kw)
-    if not row:
-        await send_msg(context, uid, f"❌ 找不到關鍵字「{html.escape(kw)}」")
-        return
-    real_kw = str(row.get("keyword", kw))
-    user_state[uid] = {
-        "flow": "onduty",
-        "action": "editkw",
-        "step": "keyword_new",
-        "row_idx": int(row["_row"]),
-        "keyword": real_kw,
-    }
-    await send_msg(context, uid, build_duty_editkw_prompt(real_kw), reply_markup=cancel_btn())
+    await start_duty_editkw_lookup(context, uid, kw)
 
 
 async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -637,6 +664,15 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         flow, action, step, prompt = FLOW_BUTTON_ROUTES[data]
         user_state[uid] = {"flow": flow, "action": action, "step": step}
         await send_msg(context, uid, prompt, reply_markup=cancel_btn())
+    elif data.startswith("editkw_pick:"):
+        try:
+            row = onduty_cache[int(data.removeprefix("editkw_pick:"))]
+            state = user_state.setdefault(uid, {"flow": "onduty", "action": "editkw"})
+            await prompt_duty_editkw_by_row(context, uid, state, row)
+        except Exception:
+            await send_msg(
+                context, uid, "❌ 找不到該筆關鍵字，請重新操作。", reply_markup=cancel_btn()
+            )
     elif data.startswith("duty:"):
         await handle_callback_cache_item(context, uid, data, "duty:", onduty_cache, send_onduty_row)
     elif data.startswith("sup:"):
@@ -700,17 +736,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 )
                 return
             if action == "editkw" and step == "keyword":
-                _, row = find_onduty(text)
-                if not row:
-                    await send_msg(
-                        context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn()
-                    )
-                    return
-                real_kw = str(row.get("keyword", text))
-                state.update(
-                    {"row_idx": int(row["_row"]), "keyword": real_kw, "step": "keyword_new"}
-                )
-                await send_msg(context, uid, build_duty_editkw_prompt(real_kw), reply_markup=cancel_btn())
+                await start_duty_editkw_lookup(context, uid, text, state)
                 return
             if action == "editkw" and step == "keyword_new":
                 if not text:
@@ -809,10 +835,10 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if duty_hits or sup_hits:
         rows = [
             [(f"📝 {str(r.get('keyword', '')).strip()[:22]}", f"duty:{pos}")]
-            for pos, r in duty_hits[:12]
+            for pos, r in duty_hits[:8]
         ] + [
             [(f"🎮 {str(r.get('supplier', '')).strip()[:22]}", f"sup:{pos}")]
-            for pos, r in sup_hits[:12]
+            for pos, r in sup_hits[:8]
         ]
         await send_msg(context, uid, "找到多筆相近資料，請選擇：", reply_markup=inline_keyboard(rows))
         return
