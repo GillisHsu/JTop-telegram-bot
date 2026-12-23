@@ -256,7 +256,7 @@ def build_duty_edit_prompt(real_kw: str, content: str) -> str:
     return (
         f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
         f"原內容（整塊可複製）：\n\n{format_editable_block(content)}\n\n"
-        f"✍️ 請輸入新內容："
+        f"✍️ 請輸入新內容（若要另起新區塊，請先空一行）："
     )
 
 
