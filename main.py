@@ -755,20 +755,14 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         await reply_supplier_row(context, uid, sup_hits[0][1])
         return
     if duty_hits or sup_hits:
-        lines = ["找到多筆相近資料，請選擇："]
-        rows = []
-        num = 1
-        for pos, r in duty_hits[:8]:
-            kw = str(r.get("keyword", "")).strip()
-            lines.append(f"{num}. 📝 {html.escape(kw)}")
-            rows.append([(f"📝 {num}. {kw[:18]}", f"duty:{pos}")])
-            num += 1
-        for pos, r in sup_hits[:8]:
-            sup = str(r.get("supplier", "")).strip()
-            lines.append(f"{num}. 🎮 {html.escape(sup)}")
-            rows.append([(f"🎮 {num}. {sup[:18]}", f"sup:{pos}")])
-            num += 1
-        await send_msg(context, uid, "\n".join(lines), reply_markup=inline_keyboard(rows))
+        rows = [
+            [(f"📝 {str(r.get('keyword', '')).strip()[:22]}", f"duty:{pos}")]
+            for pos, r in duty_hits[:8]
+        ] + [
+            [(f"🎮 {str(r.get('supplier', '')).strip()[:22]}", f"sup:{pos}")]
+            for pos, r in sup_hits[:8]
+        ]
+        await send_msg(context, uid, "找到多筆相近資料，請選擇：", reply_markup=inline_keyboard(rows))
         return
 
     await send_msg(
