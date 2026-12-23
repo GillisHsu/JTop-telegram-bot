@@ -106,12 +106,21 @@ async def send_msg(
     reply_markup=None,
     parse_mode: str = "HTML",
 ) -> None:
-    await context.bot.send_message(
-        chat_id=uid,
-        text=text,
-        reply_markup=reply_markup,
-        parse_mode=parse_mode,
-    )
+    try:
+        await context.bot.send_message(
+            chat_id=uid,
+            text=text,
+            reply_markup=reply_markup,
+            parse_mode=parse_mode,
+        )
+    except Exception as e:
+        print(f"⚠️ HTML 傳送失敗，改以純文字重送: {e}")
+        plain = re.sub(r"<[^>]+>", "", text)
+        await context.bot.send_message(
+            chat_id=uid,
+            text=html.unescape(plain),
+            reply_markup=reply_markup,
+        )
 
 
 async def finish_flow(context: ContextTypes.DEFAULT_TYPE, uid: int, text: str) -> None:
@@ -194,19 +203,24 @@ def find_onduty(keyword: str):
 
 
 def format_copyable_lines(content: str) -> str:
-    raw = content.replace("\r\n", "\n").strip()
+    raw = str(content or "").replace("\r\n", "\n").strip()
     if not raw:
         return "（無內容）"
 
-    blocks = [
-        "\n".join(line.strip() for line in block.splitlines() if line.strip())
-        for block in re.split(r"\n\s*\n", raw)
-    ]
-    blocks = [b for b in blocks if b]
+    # 先依空行分段，每段內保留單行換行，再做 HTML 跳脫
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", raw) if b.strip()]
     if not blocks:
         return "（無內容）"
 
-    return "\n\n".join(f"<code>{html.escape(block)}</code>" for block in blocks)
+    formatted = []
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if lines:
+            safe_block = "<br>".join(html.escape(line) for line in lines) if False else "\n".join(
+                html.escape(line) for line in lines
+            )
+            formatted.append(f"<code>{safe_block}</code>")
+    return "\n\n".join(formatted)
 
 
 def format_editable_block(content: str) -> str:
