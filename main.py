@@ -75,7 +75,8 @@ BOT_COMMANDS = [
     BotCommand("editphoto", "更換遊戲商圖片"),
     BotCommand("duty_list", "列出所有值班常用語 keyword"),
     BotCommand("duty_add", "新增值班常用語"),
-    BotCommand("duty_edit", "編輯值班常用語"),
+    BotCommand("duty_edit", "編輯值班常用語內容"),
+    BotCommand("duty_editkw", "修改值班常用語關鍵字"),
     BotCommand("duty_del", "刪除值班常用語"),
 ]
 
@@ -94,7 +95,7 @@ HELP_TEXT = (
     "<b>📝 值班常用語（On-duty）</b>\n"
     "直接輸入關鍵字 - 智慧查詢並逐行點選複製\n"
     "/duty_list - 列出所有 keyword 並點選帶出內容\n"
-    "/duty_add / /duty_edit / /duty_del [關鍵字]"
+    "/duty_add / /duty_edit / /duty_editkw / /duty_del [關鍵字]"
 )
 
 SUPPLIER_PICK_PROMPTS = {
@@ -117,7 +118,8 @@ FLOW_BUTTON_ROUTES = {
     "flow:sup_editinfo": ("supplier", "editinfo_pick", "name", "📝 請輸入要改備註的遊戲商名稱："),
     "flow:sup_editphoto": ("supplier", "editphoto_pick", "name", "🖼️ 請輸入要換圖的遊戲商名稱："),
     "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的 On-duty 關鍵字："),
-    "flow:duty_edit": ("onduty", "edit", "keyword", "✏️ 請輸入要編輯的 On-duty 關鍵字："),
+    "flow:duty_edit": ("onduty", "edit", "keyword", "✏️ 請輸入要編輯內容的 On-duty 關鍵字："),
+    "flow:duty_editkw": ("onduty", "editkw", "keyword", "🏷️ 請輸入要修改名稱的 On-duty 關鍵字："),
     "flow:duty_del": ("onduty", "del", "keyword", "🗑️ 請輸入要刪除的 On-duty 關鍵字："),
 }
 
@@ -262,6 +264,10 @@ def build_duty_edit_prompt(real_kw: str, content: str) -> str:
     )
 
 
+def build_duty_editkw_prompt(real_kw: str) -> str:
+    return f"正在修改關鍵字：<code>{html.escape(real_kw)}</code>\n✍️ 請輸入新關鍵字："
+
+
 async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     kw = str(row.get("keyword", "")).strip()
     content = str(row.get("content", ""))
@@ -307,8 +313,8 @@ def get_start_keyboard() -> InlineKeyboardMarkup:
 def get_onduty_menu_keyboard() -> InlineKeyboardMarkup:
     return inline_keyboard(
         [
-            [("📚 全部常用語", "duty_list:0"), ("➕ 新增常用語", "flow:duty_add")],
-            [("✏️ 編輯常用語", "flow:duty_edit"), ("🗑️ 刪除常用語", "flow:duty_del")],
+            [("➕ 新增常用語", "flow:duty_add"), ("✏️ 編輯常用語", "flow:duty_edit")],
+            [("🏷️ 編輯關鍵字", "flow:duty_editkw"), ("🗑️ 刪除常用語", "flow:duty_del")],
             [("⬅️ 返回主選單", "menu:main"), ("⛔ 終止流程", "cancel_flow")],
         ]
     )
@@ -527,7 +533,7 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
-        await send_msg(context, uid, "✏️ 請輸入要編輯的 On-duty 關鍵字：", reply_markup=cancel_btn())
+        await send_msg(context, uid, "✏️ 請輸入要編輯內容的 On-duty 關鍵字：", reply_markup=cancel_btn())
         return
     _, row = find_onduty(kw)
     if not row:
@@ -547,6 +553,28 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         build_duty_edit_prompt(real_kw, str(row.get("content", ""))),
         reply_markup=cancel_btn(),
     )
+
+
+async def duty_editkw_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    uid = update.effective_chat.id
+    kw = " ".join(context.args).strip()
+    if not kw:
+        user_state[uid] = {"flow": "onduty", "action": "editkw", "step": "keyword"}
+        await send_msg(context, uid, "🏷️ 請輸入要修改名稱的 On-duty 關鍵字：", reply_markup=cancel_btn())
+        return
+    _, row = find_onduty(kw)
+    if not row:
+        await send_msg(context, uid, f"❌ 找不到關鍵字「{html.escape(kw)}」")
+        return
+    real_kw = str(row.get("keyword", kw))
+    user_state[uid] = {
+        "flow": "onduty",
+        "action": "editkw",
+        "step": "keyword_new",
+        "row_idx": int(row["_row"]),
+        "keyword": real_kw,
+    }
+    await send_msg(context, uid, build_duty_editkw_prompt(real_kw), reply_markup=cancel_btn())
 
 
 async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -671,6 +699,30 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     context, uid, f"✅ 已更新 On-duty：<b>{html.escape(state['keyword'])}</b>"
                 )
                 return
+            if action == "editkw" and step == "keyword":
+                _, row = find_onduty(text)
+                if not row:
+                    await send_msg(
+                        context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn()
+                    )
+                    return
+                real_kw = str(row.get("keyword", text))
+                state.update(
+                    {"row_idx": int(row["_row"]), "keyword": real_kw, "step": "keyword_new"}
+                )
+                await send_msg(context, uid, build_duty_editkw_prompt(real_kw), reply_markup=cancel_btn())
+                return
+            if action == "editkw" and step == "keyword_new":
+                if not text:
+                    await send_msg(context, uid, "❌ 新關鍵字不可為空：", reply_markup=cancel_btn())
+                    return
+                onduty_sheet.update_cell(state["row_idx"], 1, text)
+                await finish_flow(
+                    context,
+                    uid,
+                    f"✅ 已將 On-duty 關鍵字從 <code>{html.escape(state['keyword'])}</code> 改為 <b>{html.escape(text)}</b>",
+                )
+                return
             if action == "del" and step == "keyword":
                 _, row = find_onduty(text)
                 if not row:
@@ -757,10 +809,10 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if duty_hits or sup_hits:
         rows = [
             [(f"📝 {str(r.get('keyword', '')).strip()[:22]}", f"duty:{pos}")]
-            for pos, r in duty_hits[:8]
+            for pos, r in duty_hits[:12]
         ] + [
             [(f"🎮 {str(r.get('supplier', '')).strip()[:22]}", f"sup:{pos}")]
-            for pos, r in sup_hits[:8]
+            for pos, r in sup_hits[:12]
         ]
         await send_msg(context, uid, "找到多筆相近資料，請選擇：", reply_markup=inline_keyboard(rows))
         return
@@ -788,6 +840,7 @@ async def main() -> None:
         CommandHandler("editphoto", editphoto_cmd),
         CommandHandler("duty_add", duty_add_cmd),
         CommandHandler("duty_edit", duty_edit_cmd),
+        CommandHandler("duty_editkw", duty_editkw_cmd),
         CommandHandler("duty_del", duty_del_cmd),
         CallbackQueryHandler(callback_handler),
         MessageHandler(filters.ALL & ~filters.COMMAND, handle_all),
