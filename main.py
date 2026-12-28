@@ -672,7 +672,7 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
     await start_duty_lookup(
         context, uid, kw, "edit", "edit_pick", "✏️",
-        "找到多筆相近關鍵字，請選擇要編輯內容哪一筆：", prompt_duty_edit_by_row,
+        "找到多筆相近關鍵字，請選擇要編輯哪一筆的內容：", prompt_duty_edit_by_row,
     )
 
 
@@ -862,7 +862,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             if action == "edit" and step == "keyword":
                 await start_duty_lookup(
                     context, uid, text, "edit", "edit_pick", "✏️",
-                    "找到多筆相近關鍵字，請選擇要編輯內容哪一筆：", prompt_duty_edit_by_row, state,
+                    "找到多筆相近關鍵字，請選擇要編輯哪一筆的內容：", prompt_duty_edit_by_row, state,
                 )
                 return
             if action == "edit" and step == "content":
