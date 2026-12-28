@@ -117,7 +117,7 @@ SUPPLIER_PICK_MAPPING = {
 }
 
 FLOW_BUTTON_ROUTES = {
-    "flow:add": ("supplier", "add", "name", "✍️ 請先輸入新遊戲商名稱：\n（建議單行。）"),
+    "flow:add": ("supplier", "add", "name", "✍️ 請先輸入新遊戲商名稱（建議單行）："),
     "flow:sup_del": ("supplier", "del", "name", "🗑️ 請輸入要刪除的遊戲商名稱：\n（有支援模糊搜尋。）"),
     "flow:sup_editname": ("supplier", "editname_pick", "name", "✏️ 請輸入要修改名稱的遊戲商名稱：\n（有支援模糊搜尋。）"),
     "flow:sup_editinfo": ("supplier", "editinfo_pick", "name", "📝 請輸入要修改備註的遊戲商名稱：\n（有支援模糊搜尋。）"),
@@ -288,7 +288,7 @@ def build_duty_editkw_prompt(real_kw: str) -> str:
 
 def build_sup_editinfo_prompt(sup_name: str, old_info: str) -> str:
     return (
-        f"<b>{html.escape(sup_name)}</b> 原備註（如需保留，請複製貼上）：\n\n"
+        f"🎮 <b>{html.escape(sup_name)}</b> 原備註：\n（如需保留，請複製貼上）\n"
         f"{format_editable_block(old_info)}\n\n"
         f"✍️ 請輸入新備註，會覆蓋原備註："
     )
@@ -296,8 +296,7 @@ def build_sup_editinfo_prompt(sup_name: str, old_info: str) -> str:
 
 def build_sup_editname_prompt(sup_name: str) -> str:
     return (
-        f"正在修改遊戲商名稱\n"
-        f"原名稱（如需保留，請複製貼上）：\n\n{format_editable_block(sup_name)}\n\n"
+        f"原名稱：🎮 <b>{html.escape(sup_name)}</b>\n"
         f"✍️ 請輸入新名稱，會覆蓋原名稱："
     )
 
@@ -541,7 +540,7 @@ async def add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
     else:
         user_state[uid] = {"flow": "supplier", "action": "add", "step": "name"}
-        await send_msg(context, uid, "✍️ 請先輸入新遊戲商名稱：", reply_markup=cancel_btn())
+        await send_msg(context, uid, "✍️ 請先輸入新遊戲商名稱（建議單行）：", reply_markup=cancel_btn())
 
 
 async def send_supplier_result(context: ContextTypes.DEFAULT_TYPE, uid: int, kw: str) -> None:
