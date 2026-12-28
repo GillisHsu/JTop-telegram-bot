@@ -156,7 +156,8 @@ async def send_msg(
 
 async def finish_flow(context: ContextTypes.DEFAULT_TYPE, uid: int, text: str) -> None:
     user_state.pop(uid, None)
-    refresh_cache()
+    if not refresh_cache():
+        text = f"{text}\n⚠️ 快取同步失敗，若查詢未更新請稍後輸入 /refresh。"
     await send_msg(context, uid, text)
 
 
@@ -204,14 +205,16 @@ def load_sheet_cache(worksheet, key_field: str) -> list[dict]:
     ]
 
 
-def refresh_cache() -> None:
+def refresh_cache() -> bool:
     global supplier_cache, onduty_cache, last_cache_sync
     try:
         supplier_cache = load_sheet_cache(supplier_sheet, "supplier")
         onduty_cache = load_sheet_cache(onduty_sheet, "keyword")
         last_cache_sync = time.monotonic()
+        return True
     except Exception as e:
         print(f"❌ 同步失敗: {e}")
+        return False
 
 
 def ensure_cache_fresh(force: bool = False) -> None:
