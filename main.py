@@ -104,10 +104,10 @@ HELP_TEXT = (
 )
 
 SUPPLIER_PICK_PROMPTS = {
-    "delete": ("del", "🗑️ 請輸入要刪除的遊戲商名稱："),
-    "editname": ("editname_pick", "✏️ 請輸入要修改名稱的遊戲商名稱："),
-    "editinfo": ("editinfo_pick", "📝 請輸入要修改備註的遊戲商名稱："),
-    "editphoto": ("editphoto_pick", "🖼️ 請輸入要更換圖片的遊戲商名稱："),
+    "delete": ("del", "🗑️ 請輸入要刪除的遊戲商名稱：\n（有支援模糊搜尋。）"),
+    "editname": ("editname_pick", "✏️ 請輸入要修改名稱的遊戲商名稱：\n（有支援模糊搜尋。）"),
+    "editinfo": ("editinfo_pick", "📝 請輸入要修改備註的遊戲商名稱：\n（有支援模糊搜尋。）"),
+    "editphoto": ("editphoto_pick", "🖼️ 請輸入要更換圖片的遊戲商名稱：\n（有支援模糊搜尋。）"),
 }
 
 SUPPLIER_PICK_MAPPING = {
