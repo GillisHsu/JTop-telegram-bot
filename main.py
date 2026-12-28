@@ -406,7 +406,7 @@ async def send_onduty_row(
     await send_msg(
         context,
         uid,
-        f"📋值班常用語：\n <b>{html.escape(kw)}</b> \n（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
+        f"📋值班常用語：\n<b>{html.escape(kw)}</b>\n（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
     )
 
 
@@ -685,7 +685,7 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await send_msg(context, uid, err, reply_markup=cancel_btn())
         return
     await finish_flow(
-        context, uid, f"🗑️ 已刪除值班常用語：\n <b>{html.escape(str(row.get('keyword', kw)))}</b>"
+        context, uid, f"🗑️ 已刪除值班常用語：\n<b>{html.escape(str(row.get('keyword', kw)))}</b>"
     )
 
 
@@ -796,7 +796,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
                 await finish_flow(
-                    context, uid, f"✅ 已新增值班常用語：\n　<b>{html.escape(state['keyword'])}</b>"
+                    context, uid, f"✅ 已新增值班常用語：\n<b>{html.escape(state['keyword'])}</b>"
                 )
                 return
             if action == "edit" and step == "keyword":
@@ -813,7 +813,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
                 await finish_flow(
-                    context, uid, f"✅ 已更新值班常用語：\n <b>{html.escape(state['keyword'])}</b>"
+                    context, uid, f"✅ 已更新值班常用語：\n<b>{html.escape(state['keyword'])}</b>"
                 )
                 return
             if action == "editkw" and step == "keyword":
@@ -832,7 +832,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await finish_flow(
                     context,
                     uid,
-                    f"✅ 已將值班常用語關鍵字從：\n <code>{html.escape(state['keyword'])}</code> \n\n修改為：\n <b>{html.escape(text)}</b>",
+                    f"✅ 已將值班常用語關鍵字從：\n<code>{html.escape(state['keyword'])}</code> \n\n修改為：\n<b>{html.escape(text)}</b>",
                 )
                 return
             if action == "del" and step == "keyword":
@@ -850,7 +850,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await finish_flow(
                     context,
                     uid,
-                    f"🗑️ 已刪除值班常用語：\n <b>{html.escape(str(row.get('keyword', text)))}</b>",
+                    f"🗑️ 已刪除值班常用語：\n<b>{html.escape(str(row.get('keyword', text)))}</b>",
                 )
                 return
 
@@ -909,7 +909,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
-                await finish_flow(context, uid, f"✅ 已更新名稱為：\n <b>{html.escape(text)}</b>")
+                await finish_flow(context, uid, f"✅ 已更新名稱為：\n<b>{html.escape(text)}</b>")
                 return
             if action == "editinfo":
                 ok, err = run_sheet_op(
