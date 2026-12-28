@@ -229,7 +229,9 @@ def find_cached_row_by_row_idx(cache: list[dict], row_idx: int) -> dict | None:
     return None
 
 
-def rank_matches(cache: list[dict], field: str, query: str):
+def rank_matches(
+    cache: list[dict], field: str, query: str, include_near: bool = False
+):
     ensure_cache_fresh()
     target = str(query).strip().lower()
     if not target:
@@ -243,7 +245,9 @@ def rank_matches(cache: list[dict], field: str, query: str):
             prefix.append((pos, row))
         elif len(target) >= 2 and target in low:
             partial.append((pos, row))
-    return exact or (prefix + partial)
+    if exact and not include_near:
+        return exact
+    return exact + prefix + partial
 
 
 def find_supplier(name: str):
@@ -599,7 +603,9 @@ async def execute_supplier_edit_by_row(
 async def start_supplier_edit_lookup(
     context: ContextTypes.DEFAULT_TYPE, uid: int, action: str, name: str
 ) -> None:
-    matches = find_supplier(name)
+    matches = rank_matches(
+        supplier_cache, "supplier", name, include_near=(action == "delete")
+    )
     if not matches:
         await send_msg(context, uid, f"❌ 找不到「{html.escape(name)}」", reply_markup=cancel_btn())
         return
@@ -612,7 +618,6 @@ async def start_supplier_edit_lookup(
         for pos, r in matches[:8]
     ] + [[("⛔ 終止流程", "cancel_flow")]]
     await send_msg(context, uid, "找到多筆相近遊戲商，請選擇要操作哪一筆：", reply_markup=inline_keyboard(rows))
-
 
 def make_supplier_cmd(action: str):
     async def cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
