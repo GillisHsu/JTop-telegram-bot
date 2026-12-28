@@ -296,7 +296,7 @@ def build_sup_editinfo_prompt(sup_name: str, old_info: str) -> str:
 
 def build_sup_editname_prompt(sup_name: str) -> str:
     return (
-        f"原名稱：🎮 <b>{html.escape(sup_name)}</b>\n"
+        f"原名稱：<b>{html.escape(sup_name)}</b>\n"
         f"✍️ 請輸入新名稱，會覆蓋原名稱："
     )
 
@@ -411,8 +411,8 @@ async def send_onduty_row(
 
 async def reply_supplier_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     caption = (
-        f"<b>{html.escape(str(row.get('supplier', '')))}</b>\n"
-        f"備註：{html.escape(str(row.get('info', '') or '無'))}"
+        f"🎮 <b>{html.escape(str(row.get('supplier', '')))}</b>\n"
+        f"備註：\n{html.escape(str(row.get('info', '') or '無'))}"
     )
     url = str(row.get("image_url", "")).strip()
     if url:
