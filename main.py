@@ -414,14 +414,17 @@ async def send_onduty_row(
 
 async def reply_supplier_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     caption = (
-        f"🎮 <b>{html.escape(str(row.get('supplier', '')))}</b>\n"
-        f"備註：\n{html.escape(str(row.get('info', '') or '無'))}"
+        f"🎮<b>{html.escape(str(row.get('supplier', '')))}</b>\n"
+        f"備註：{html.escape(str(row.get('info', '') or '無'))}"
     )
     url = str(row.get("image_url", "")).strip()
     if url:
-        await context.bot.send_photo(chat_id=uid, photo=url, caption=caption, parse_mode="HTML")
-    else:
-        await send_msg(context, uid, caption)
+        try:
+            await context.bot.send_photo(chat_id=uid, photo=url, caption=caption, parse_mode="HTML")
+            return
+        except Exception as e:
+            print(f"⚠️ send_photo 失敗 ({url}): {e}")
+    await send_msg(context, uid, caption)
 
 
 def get_start_keyboard() -> InlineKeyboardMarkup:
