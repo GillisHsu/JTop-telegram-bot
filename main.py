@@ -117,15 +117,15 @@ SUPPLIER_PICK_MAPPING = {
 }
 
 FLOW_BUTTON_ROUTES = {
-    "flow:add": ("supplier", "add", "name", "✍️ 請先輸入新遊戲商名稱："),
-    "flow:sup_del": ("supplier", "del", "name", "🗑️ 請輸入要刪除的遊戲商名稱："),
-    "flow:sup_editname": ("supplier", "editname_pick", "name", "✏️ 請輸入要修改名稱的遊戲商名稱："),
-    "flow:sup_editinfo": ("supplier", "editinfo_pick", "name", "📝 請輸入要修改備註的遊戲商名稱："),
-    "flow:sup_editphoto": ("supplier", "editphoto_pick", "name", "🖼️ 請輸入要更換圖片的遊戲商名稱："),
+    "flow:add": ("supplier", "add", "name", "✍️ 請先輸入新遊戲商名稱：\n（建議單行。）"),
+    "flow:sup_del": ("supplier", "del", "name", "🗑️ 請輸入要刪除的遊戲商名稱：\n（有支援模糊搜尋。）"),
+    "flow:sup_editname": ("supplier", "editname_pick", "name", "✏️ 請輸入要修改名稱的遊戲商名稱：\n（有支援模糊搜尋。）"),
+    "flow:sup_editinfo": ("supplier", "editinfo_pick", "name", "📝 請輸入要修改備註的遊戲商名稱：\n（有支援模糊搜尋。）"),
+    "flow:sup_editphoto": ("supplier", "editphoto_pick", "name", "🖼️ 請輸入要更換圖片的遊戲商名稱：\n（有支援模糊搜尋。）"),
     "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的常用語關鍵字：\n（可多行，會支援模糊搜尋，但常用語清單按鈕上會截斷文字。）"),
-    "flow:duty_edit": ("onduty", "edit", "keyword", "✏️ 請輸入要修改內容的常用語關鍵字："),
+    "flow:duty_edit": ("onduty", "edit", "keyword", "✏️ 請輸入要修改內容的常用語關鍵字：\n（有支援模糊搜尋。）"),
     "flow:duty_editkw": ("onduty", "editkw", "keyword", "🏷️ 請輸入要修改關鍵字的常用語關鍵字：\n（有支援模糊搜尋。）"),
-    "flow:duty_del": ("onduty", "del", "keyword", "🗑️ 請輸入要刪除的常用語關鍵字："),
+    "flow:duty_del": ("onduty", "del", "keyword", "🗑️ 請輸入要刪除的常用語關鍵字：\n（有支援模糊搜尋。）"),
 }
 
 
@@ -406,7 +406,7 @@ async def send_onduty_row(
     await send_msg(
         context,
         uid,
-        f"📋 <b>{html.escape(kw)}</b>（點擊單行可複製，大區塊複製需自行轉為純文字）\n\n{format_copyable_lines(content)}",
+        f"📋值班常用語：\n <b>{html.escape(kw)}</b>（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
     )
 
 
@@ -653,7 +653,7 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
-        await send_msg(context, uid, "✏️ 請輸入要編輯內容的值班常用語關鍵字：", reply_markup=cancel_btn())
+        await send_msg(context, uid, "✏️ 請輸入要編輯內容的值班常用語關鍵字：\n（有支援模糊搜尋。）", reply_markup=cancel_btn())
         return
     await start_duty_edit_lookup(context, uid, kw)
 
@@ -663,7 +663,7 @@ async def duty_editkw_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "editkw", "step": "keyword"}
-        await send_msg(context, uid, "🏷️ 請輸入要修改關鍵字的值班常用語關鍵字：", reply_markup=cancel_btn())
+        await send_msg(context, uid, "🏷️ 請輸入要修改關鍵字的值班常用語關鍵字：\n（有支援模糊搜尋。）", reply_markup=cancel_btn())
         return
     await start_duty_editkw_lookup(context, uid, kw)
 
@@ -673,7 +673,7 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     kw = " ".join(context.args).strip()
     if not kw:
         user_state[uid] = {"flow": "onduty", "action": "del", "step": "keyword"}
-        await send_msg(context, uid, "🗑️ 請輸入要刪除的值班常用語關鍵字：", reply_markup=cancel_btn())
+        await send_msg(context, uid, "🗑️ 請輸入要刪除的值班常用語關鍵字：\n（有支援模糊搜尋。）", reply_markup=cancel_btn())
         return
     _, row = find_onduty(kw)
     if not row:
@@ -685,7 +685,7 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await send_msg(context, uid, err, reply_markup=cancel_btn())
         return
     await finish_flow(
-        context, uid, f"🗑️ 已刪除值班常用語：<b>{html.escape(str(row.get('keyword', kw)))}</b>"
+        context, uid, f"🗑️ 已刪除值班常用語：\n <b>{html.escape(str(row.get('keyword', kw)))}</b>"
     )
 
 
@@ -813,7 +813,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
                 await finish_flow(
-                    context, uid, f"✅ 已更新值班常用語：<b>{html.escape(state['keyword'])}</b>"
+                    context, uid, f"✅ 已更新值班常用語：\n <b>{html.escape(state['keyword'])}</b>"
                 )
                 return
             if action == "editkw" and step == "keyword":
