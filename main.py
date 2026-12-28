@@ -122,9 +122,9 @@ FLOW_BUTTON_ROUTES = {
     "flow:sup_editname": ("supplier", "editname_pick", "name", "✏️ 請輸入要修改名稱的遊戲商名稱："),
     "flow:sup_editinfo": ("supplier", "editinfo_pick", "name", "📝 請輸入要修改備註的遊戲商名稱："),
     "flow:sup_editphoto": ("supplier", "editphoto_pick", "name", "🖼️ 請輸入要更換圖片的遊戲商名稱："),
-    "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的常用語關鍵字：\n（可多行，會支援模糊搜尋，但清單按鈕上會截斷文字）"),
+    "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的常用語關鍵字：\n（可多行，會支援模糊搜尋，但常用語清單按鈕上會截斷文字。）"),
     "flow:duty_edit": ("onduty", "edit", "keyword", "✏️ 請輸入要修改內容的常用語關鍵字："),
-    "flow:duty_editkw": ("onduty", "editkw", "keyword", "🏷️ 請輸入要修改關鍵字的常用語關鍵字（有支援模糊搜尋）："),
+    "flow:duty_editkw": ("onduty", "editkw", "keyword", "🏷️ 請輸入要修改關鍵字的常用語關鍵字：\n（有支援模糊搜尋）"),
     "flow:duty_del": ("onduty", "del", "keyword", "🗑️ 請輸入要刪除的常用語關鍵字："),
 }
 
@@ -282,7 +282,7 @@ def build_duty_editkw_prompt(real_kw: str) -> str:
     return (
         f"正在修改關鍵字\n\n"
         f"原關鍵字（如需保留，請複製貼上）：\n\n{format_editable_block(real_kw)}\n"
-        f"✍️ 請輸入新關鍵字，會覆蓋原關鍵字：\n（可多行，會支援模糊搜尋，但清單按鈕上會截斷文字）"
+        f"✍️ 請輸入新關鍵字，會覆蓋原關鍵字：\n（可多行，會支援模糊搜尋，但常用語清單按鈕上會截斷文字。）"
     )
 
 
@@ -643,7 +643,7 @@ async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await send_msg(
             context,
             uid,
-            "✍️ 請輸入要新增的值班常用語關鍵字：\n（可多行，會支援模糊搜尋，但清單按鈕上會截斷文字）",
+            "✍️ 請輸入要新增的值班常用語關鍵字：\n（可多行，會支援模糊搜尋，但常用語清單按鈕上會截斷文字。）",
             reply_markup=cancel_btn(),
         )
 
@@ -796,7 +796,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
                 await finish_flow(
-                    context, uid, f"✅ 已新增值班常用語：<b>{html.escape(state['keyword'])}</b>"
+                    context, uid, f"✅ 已新增值班常用語：\n　<b>{html.escape(state['keyword'])}</b>"
                 )
                 return
             if action == "edit" and step == "keyword":
@@ -832,7 +832,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await finish_flow(
                     context,
                     uid,
-                    f"✅ 已將值班常用語關鍵字從 <code>{html.escape(state['keyword'])}</code> 改為 <b>{html.escape(text)}</b>",
+                    f"✅ 已將值班常用語關鍵字從：\n <code>{html.escape(state['keyword'])}</code> \n\n修改為：\n <b>{html.escape(text)}</b>",
                 )
                 return
             if action == "del" and step == "keyword":
@@ -909,7 +909,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
-                await finish_flow(context, uid, f"✅ 已更新名稱為：<b>{html.escape(text)}</b>")
+                await finish_flow(context, uid, f"✅ 已更新名稱為：\n <b>{html.escape(text)}</b>")
                 return
             if action == "editinfo":
                 ok, err = run_sheet_op(
