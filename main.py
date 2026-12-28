@@ -556,16 +556,11 @@ async def send_supplier_result(context: ContextTypes.DEFAULT_TYPE, uid: int, kw:
     await reply_supplier_row(context, uid, matches[0][1])
 
 
-async def start_supplier_edit(
-    context: ContextTypes.DEFAULT_TYPE, uid: int, action: str, name: str
+async def execute_supplier_edit_by_row(
+    context: ContextTypes.DEFAULT_TYPE, uid: int, action: str, row: dict
 ) -> None:
-    matches = find_supplier(name)
-    if not matches:
-        await send_msg(context, uid, f"❌ 找不到「{html.escape(name)}」", reply_markup=cancel_btn())
-        return
-    _, row = matches[0]
     row_idx = int(row["_row"])
-    sup_name = str(row.get("supplier", name))
+    sup_name = str(row.get("supplier", "")).strip()
 
     if action == "delete":
         ok, err = run_sheet_op("刪除遊戲商", lambda: supplier_sheet.delete_rows(row_idx))
@@ -576,21 +571,11 @@ async def start_supplier_edit(
         await finish_flow(context, uid, f"🗑️ 已刪除遊戲商：<b>{html.escape(sup_name)}</b>")
     elif action == "editname":
         user_state[uid] = {"flow": "supplier", "action": "editname", "row_idx": row_idx}
-        await send_msg(
-            context,
-            uid,
-            build_sup_editname_prompt(sup_name),
-            reply_markup=cancel_btn(),
-        )
+        await send_msg(context, uid, build_sup_editname_prompt(sup_name), reply_markup=cancel_btn())
     elif action == "editinfo":
         old_info = str(row.get("info", "") or "無")
         user_state[uid] = {"flow": "supplier", "action": "editinfo", "row_idx": row_idx}
-        await send_msg(
-            context,
-            uid,
-            build_sup_editinfo_prompt(sup_name, old_info),
-            reply_markup=cancel_btn(),
-        )
+        await send_msg(context, uid, build_sup_editinfo_prompt(sup_name, old_info), reply_markup=cancel_btn())
     else:
         user_state[uid] = {
             "flow": "supplier",
@@ -607,6 +592,30 @@ async def start_supplier_edit(
         )
 
 
+async def start_supplier_edit_lookup(
+    context: ContextTypes.DEFAULT_TYPE, uid: int, action: str, name: str
+) -> None:
+    matches = find_supplier(name)
+    if not matches:
+        await send_msg(context, uid, f"❌ 找不到「{html.escape(name)}」", reply_markup=cancel_btn())
+        return
+    if len(matches) == 1:
+        await execute_supplier_edit_by_row(context, uid, action, matches[0][1])
+        return
+
+    rows = [
+        [(f"🎮 {str(r.get('supplier', '')).strip()[:22]}", f"sup_edit_pick:{action}:{pos}")]
+        for pos, r in matches[:8]
+    ]
+    rows.append([("⛔ 終止流程", "cancel_flow")])
+    await send_msg(
+        context,
+        uid,
+        "找到多筆相近遊戲商，請選擇要操作哪一筆：",
+        reply_markup=inline_keyboard(rows),
+    )
+
+
 def make_supplier_cmd(action: str):
     async def cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         uid = update.effective_chat.id
@@ -616,7 +625,7 @@ def make_supplier_cmd(action: str):
             user_state[uid] = {"flow": "supplier", "action": pick_action, "step": "name"}
             await send_msg(context, uid, prompt, reply_markup=cancel_btn())
             return
-        await start_supplier_edit(context, uid, action, name)
+        await start_supplier_edit_lookup(context, uid, action, name)
 
     return cmd
 
@@ -750,6 +759,15 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             await send_msg(
                 context, uid, "❌ 找不到該筆關鍵字，請重新操作。", reply_markup=cancel_btn()
             )
+    elif data.startswith("sup_edit_pick:"):
+        try:
+            _, action, pos_str = data.split(":", 2)
+            row = supplier_cache[int(pos_str)]
+            await execute_supplier_edit_by_row(context, uid, action, row)
+        except Exception:
+            await send_msg(
+                context, uid, "❌ 找不到該筆遊戲商，請重新操作。", reply_markup=cancel_btn()
+            )
     elif data.startswith("duty:"):
         try:
             pos = int(data.removeprefix("duty:"))
@@ -813,7 +831,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
                 await finish_flow(
-                    context, uid, f"✅ 已更新值班常用語：\n<b>{html.escape(state['keyword'])}</b>"
+                    context, uid, f"✅ 已更新值班常用語內容。"
                 )
                 return
             if action == "editkw" and step == "keyword":
@@ -832,7 +850,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await finish_flow(
                     context,
                     uid,
-                    f"✅ 已將值班常用語關鍵字從：\n<code>{html.escape(state['keyword'])}</code> \n\n修改為：\n<b>{html.escape(text)}</b>",
+                    f"✅ 已將值班常用語關鍵字從：\n<code>{html.escape(state['keyword'])}</code> \n\n➡️修改為：\n<b>{html.escape(text)}</b>",
                 )
                 return
             if action == "del" and step == "keyword":
@@ -894,10 +912,10 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 )
                 return
             if action == "del":
-                await start_supplier_edit(context, uid, "delete", text)
+                await start_supplier_edit_lookup(context, uid, "delete", text)
                 return
             if action in SUPPLIER_PICK_MAPPING:
-                await start_supplier_edit(context, uid, SUPPLIER_PICK_MAPPING[action], text)
+                await start_supplier_edit_lookup(context, uid, SUPPLIER_PICK_MAPPING[action], text)
                 return
             if action == "editname":
                 if not text:
