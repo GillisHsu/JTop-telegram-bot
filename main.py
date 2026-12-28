@@ -91,15 +91,15 @@ HELP_TEXT = (
     "[直接輸入名稱] - 支援模糊搜尋\n"
     "/add [名稱] - 新增遊戲商（名稱 → 圖片 → 備註）\n"
     "/editname [名稱] - 修改遊戲商名稱\n"
-    "/editinfo [名稱] - 修改遊戲商備註\n"
     "/editphoto [名稱] - 更換遊戲商圖片\n"
+    "/editinfo [名稱] - 修改遊戲商備註\n"
     "/delete [名稱] - 刪除遊戲商\n\n"
     "<b>📝 值班常用語（On-duty）</b>\n"
     "[直接輸入關鍵字] - 支援模糊搜尋\n"
     "/duty_list - 列出常用語關鍵字清單，點選按鈕帶出內容\n"
     "/duty_add [關鍵字] - 新增常用語（關鍵字 → 內容）\n"
-    "/duty_edit [關鍵字] - 修改常用語內容\n"
     "/duty_editkw [關鍵字] - 修改常用語關鍵字\n"
+    "/duty_edit [關鍵字] - 修改常用語內容\n"
     "/duty_del [關鍵字] - 刪除常用語"
 )
 
@@ -435,9 +435,9 @@ def get_start_keyboard() -> InlineKeyboardMarkup:
 def get_onduty_menu_keyboard() -> InlineKeyboardMarkup:
     return inline_keyboard(
         [
-            [("➕ 新增常用語", "flow:duty_add"), ("✏️ 修改常用語內容", "flow:duty_edit")],
-            [("🗑️ 刪除常用語", "flow:duty_del"), ("🏷️ 修改常用語關鍵字", "flow:duty_editkw")],
-            [("⬅️ 返回主選單", "menu:main"), ("⛔ 終止流程", "cancel_flow")],
+            [("➕ 新增常用語", "flow:duty_add"), ("🏷️ 修改常用語關鍵字", "flow:duty_editkw")],
+            [("🗑️ 刪除常用語", "flow:duty_del"), ("✏️ 修改常用語內容", "flow:duty_edit")],
+            [("⛔ 終止流程", "cancel_flow"), ("⬅️ 返回主選單", "menu:main")],
         ]
     )
 
@@ -445,9 +445,9 @@ def get_onduty_menu_keyboard() -> InlineKeyboardMarkup:
 def get_supplier_menu_keyboard() -> InlineKeyboardMarkup:
     return inline_keyboard(
         [
-            [("✏️ 修改遊戲商名稱", "flow:sup_editname"), ("📝 修改遊戲商備註", "flow:sup_editinfo")],
-            [("🖼️ 更換遊戲商圖片", "flow:sup_editphoto"), ("🗑️ 刪除遊戲商", "flow:sup_del")],
-            [("⬅️ 返回主選單", "menu:main"), ("⛔ 終止流程", "cancel_flow")],
+            [("✏️ 修改遊戲商名稱", "flow:sup_editname"), ("🖼️ 更換遊戲商圖片", "flow:sup_editphoto")],
+            [("📝 修改遊戲商備註", "flow:sup_editinfo"), ("🗑️ 刪除遊戲商", "flow:sup_del")],
+            [("⛔ 終止流程", "cancel_flow"), ("⬅️ 返回主選單", "menu:main")],
         ]
     )
 
