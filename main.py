@@ -406,7 +406,7 @@ async def send_onduty_row(
     await send_msg(
         context,
         uid,
-        f"📋值班常用語：\n <b>{html.escape(kw)}</b>（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
+        f"📋值班常用語：\n <b>{html.escape(kw)}</b> \n（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
     )
 
 
@@ -850,7 +850,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await finish_flow(
                     context,
                     uid,
-                    f"🗑️ 已刪除值班常用語：<b>{html.escape(str(row.get('keyword', text)))}</b>",
+                    f"🗑️ 已刪除值班常用語：\n <b>{html.escape(str(row.get('keyword', text)))}</b>",
                 )
                 return
 
