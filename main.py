@@ -604,7 +604,10 @@ async def start_supplier_edit_lookup(
     context: ContextTypes.DEFAULT_TYPE, uid: int, action: str, name: str
 ) -> None:
     matches = rank_matches(
-        supplier_cache, "supplier", name, include_near=(action == "delete")
+        supplier_cache,
+        "supplier",
+        name,
+        include_near=(action in ("delete", "editname", "editinfo", "editphoto")),
     )
     if not matches:
         await send_msg(context, uid, f"❌ 找不到「{html.escape(name)}」", reply_markup=cancel_btn())
