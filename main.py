@@ -122,7 +122,7 @@ FLOW_BUTTON_ROUTES = {
     "flow:sup_editname": ("supplier", "editname_pick", "name", "✏️ 請輸入要修改名稱的遊戲商名稱："),
     "flow:sup_editinfo": ("supplier", "editinfo_pick", "name", "📝 請輸入要修改備註的遊戲商名稱："),
     "flow:sup_editphoto": ("supplier", "editphoto_pick", "name", "🖼️ 請輸入要更換圖片的遊戲商名稱："),
-    "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的常用語關鍵字（可多行不必區隔段落，支援模糊搜尋，但清單按鈕上會截斷文字）："),
+    "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的常用語關鍵字：\n（可多行，會支援模糊搜尋，但清單按鈕上會截斷文字）"),
     "flow:duty_edit": ("onduty", "edit", "keyword", "✏️ 請輸入要修改內容的常用語關鍵字："),
     "flow:duty_editkw": ("onduty", "editkw", "keyword", "🏷️ 請輸入要修改關鍵字的常用語關鍵字（有支援模糊搜尋）："),
     "flow:duty_del": ("onduty", "del", "keyword", "🗑️ 請輸入要刪除的常用語關鍵字："),
@@ -274,7 +274,7 @@ def build_duty_edit_prompt(real_kw: str, content: str) -> str:
     return (
         f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
         f"原內容（如需保留，請複製貼上）：\n\n{format_editable_block(content)}\n\n"
-        f"✍️ 請輸入新內容，會覆蓋掉原內容：\n（要區隔段落請空一行，不空行會將多句合併為同一段落。）"
+        f"✍️ 請輸入新內容，會覆蓋掉原內容：\n（要區分段落請空一行，不空行會將多句合併為同一段落。）"
     )
 
 
@@ -282,7 +282,7 @@ def build_duty_editkw_prompt(real_kw: str) -> str:
     return (
         f"正在修改關鍵字\n\n"
         f"原關鍵字（如需保留，請複製貼上）：\n\n{format_editable_block(real_kw)}\n"
-        f"✍️ 請輸入新關鍵字，會覆蓋原關鍵字：\n（可多行不必區隔段落，會支援模糊搜尋，但清單按鈕上會截斷文字。）"
+        f"✍️ 請輸入新關鍵字，會覆蓋原關鍵字：\n（可多行，會支援模糊搜尋，但清單按鈕上會截斷文字）"
     )
 
 
@@ -635,7 +635,7 @@ async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await send_msg(
             context,
             uid,
-            f"已記錄關鍵字：<b>{html.escape(kw)}</b>\n✍️ 請輸入此值班常用語的內容（要區隔段落請空一行，不空行會將多句合併為同一段落）：",
+            f"已記錄關鍵字：<b>{html.escape(kw)}</b>\n✍️ 請輸入此值班常用語的內容：\n（要區分段落請空一行，不空行會將多句合併為同一段落）",
             reply_markup=cancel_btn(),
         )
     else:
@@ -643,7 +643,7 @@ async def duty_add_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await send_msg(
             context,
             uid,
-            "✍️ 請輸入要新增的值班常用語關鍵字（可多行不必區隔段落，會支援模糊搜尋，但清單按鈕上會截斷文字）：",
+            "✍️ 請輸入要新增的值班常用語關鍵字：\n（可多行，會支援模糊搜尋，但清單按鈕上會截斷文字）",
             reply_markup=cancel_btn(),
         )
 
@@ -783,7 +783,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 await send_msg(
                     context,
                     uid,
-                    "✍️ 請輸入值班常用語內容（要區隔段落請空一行，不空行會將多句合併為同一段落）：",
+                    "✍️ 請輸入值班常用語內容：\n（要區分段落請空一行，不空行會將多句合併為同一段落。）",
                     reply_markup=cancel_btn(),
                 )
                 return
