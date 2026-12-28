@@ -100,7 +100,7 @@ HELP_TEXT = (
     "/duty_add [關鍵字] - 新增常用語（關鍵字 → 內容）\n"
     "/duty_editkw [關鍵字] - 修改常用語關鍵字\n"
     "/duty_edit [關鍵字] - 修改常用語內容\n"
-    "/duty_del [關鍵字] - 刪除常用語"
+    "/duty_del [關鍵字] - 刪除值班常用語"
 )
 
 SUPPLIER_PICK_PROMPTS = {
@@ -236,9 +236,7 @@ def rank_matches(cache: list[dict], field: str, query: str):
             prefix.append((pos, row))
         elif len(target) >= 2 and target in low:
             partial.append((pos, row))
-    if exact:
-        return exact
-    return prefix + partial
+    return exact or (prefix + partial)
 
 
 def find_supplier(name: str):
@@ -314,95 +312,59 @@ def cancel_btn() -> InlineKeyboardMarkup:
     return inline_keyboard([[("⛔ 終止流程", "cancel_flow")]])
 
 
-async def prompt_duty_edit_by_row(
-    context: ContextTypes.DEFAULT_TYPE, uid: int, state: dict, row: dict
-) -> None:
-    row_idx = int(row["_row"])
-    real_kw = str(row.get("keyword", "")).strip()
-    state.update({"row_idx": row_idx, "keyword": real_kw, "step": "content"})
-    await send_msg(
-        context,
-        uid,
-        build_duty_edit_prompt(real_kw, str(row.get("content", ""))),
-        reply_markup=cancel_btn(),
-    )
-
-
-async def start_duty_edit_lookup(
-    context: ContextTypes.DEFAULT_TYPE, uid: int, kw: str, state: dict | None = None
+async def start_duty_lookup(
+    context: ContextTypes.DEFAULT_TYPE,
+    uid: int,
+    kw: str,
+    action: str,
+    prefix: str,
+    icon: str,
+    prompt_text: str,
+    prompt_fn,
+    state: dict | None = None,
 ) -> None:
     matches = rank_matches(onduty_cache, "keyword", kw)
     if not matches:
-        await send_msg(
-            context, uid, f"❌ 找不到「{html.escape(kw)}」", reply_markup=cancel_btn()
-        )
+        await send_msg(context, uid, f"❌ 找不到「{html.escape(kw)}」", reply_markup=cancel_btn())
         return
+    cur_state = state if state is not None else {"flow": "onduty", "action": action}
     if len(matches) == 1:
-        cur_state = state if state is not None else {"flow": "onduty", "action": "edit"}
         user_state[uid] = cur_state
-        await prompt_duty_edit_by_row(context, uid, cur_state, matches[0][1])
+        await prompt_fn(context, uid, cur_state, matches[0][1])
         return
 
     rows = [
-        [(f"✏️ {str(r.get('keyword', '')).strip()[:22]}", f"edit_pick:{pos}")]
+        [(f"{icon} {str(r.get('keyword', '')).strip()[:22]}", f"{prefix}:{pos}")]
         for pos, r in matches[:8]
-    ]
-    rows.append([("⛔ 終止流程", "cancel_flow")])
+    ] + [[("⛔ 終止流程", "cancel_flow")]]
+    await send_msg(context, uid, prompt_text, reply_markup=inline_keyboard(rows))
+
+
+async def prompt_duty_edit_by_row(
+    context: ContextTypes.DEFAULT_TYPE, uid: int, state: dict, row: dict
+) -> None:
+    state.update({"row_idx": int(row["_row"]), "keyword": str(row.get("keyword", "")).strip(), "step": "content"})
     await send_msg(
         context,
         uid,
-        "找到多筆相近關鍵字，請選擇要編輯內容哪一筆：",
-        reply_markup=inline_keyboard(rows),
+        build_duty_edit_prompt(state["keyword"], str(row.get("content", ""))),
+        reply_markup=cancel_btn(),
     )
 
 
 async def prompt_duty_editkw_by_row(
     context: ContextTypes.DEFAULT_TYPE, uid: int, state: dict, row: dict
 ) -> None:
-    row_idx = int(row["_row"])
-    real_kw = str(row.get("keyword", "")).strip()
-    state.update({"row_idx": row_idx, "keyword": real_kw, "step": "keyword_new"})
+    state.update({"row_idx": int(row["_row"]), "keyword": str(row.get("keyword", "")).strip(), "step": "keyword_new"})
     await send_msg(
         context,
         uid,
-        build_duty_editkw_prompt(real_kw),
+        build_duty_editkw_prompt(state["keyword"]),
         reply_markup=cancel_btn(),
     )
 
 
-async def start_duty_editkw_lookup(
-    context: ContextTypes.DEFAULT_TYPE, uid: int, kw: str, state: dict | None = None
-) -> None:
-    matches = rank_matches(onduty_cache, "keyword", kw)
-    if not matches:
-        await send_msg(
-            context, uid, f"❌ 找不到「{html.escape(kw)}」", reply_markup=cancel_btn()
-        )
-        return
-    if len(matches) == 1:
-        cur_state = state if state is not None else {"flow": "onduty", "action": "editkw"}
-        user_state[uid] = cur_state
-        await prompt_duty_editkw_by_row(context, uid, cur_state, matches[0][1])
-        return
-
-    rows = [
-        [(f"🏷️ {str(r.get('keyword', '')).strip()[:22]}", f"editkw_pick:{pos}")]
-        for pos, r in matches[:8]
-    ]
-    rows.append([("⛔ 終止流程", "cancel_flow")])
-    await send_msg(
-        context,
-        uid,
-        "找到多筆相近關鍵字，請選擇要修改哪一筆：",
-        reply_markup=inline_keyboard(rows),
-    )
-
-
-async def send_onduty_row(
-    context: ContextTypes.DEFAULT_TYPE,
-    uid: int,
-    row: dict,
-) -> None:
+async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     kw = str(row.get("keyword", "")).strip()
     content = str(row.get("content", ""))
     await send_msg(
@@ -415,7 +377,7 @@ async def send_onduty_row(
 async def reply_supplier_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     caption = (
         f"🎮<b>{html.escape(str(row.get('supplier', '')))}</b>\n"
-        f"備註：{html.escape(str(row.get('info', '') or '無'))}"
+        f"備註：\n{html.escape(str(row.get('info', '') or '無'))}"
     )
     url = str(row.get("image_url", "")).strip()
     if url:
@@ -461,9 +423,7 @@ def build_duty_list_markup(page: int = 0, page_size: int = 12) -> tuple[str, Inl
     ensure_cache_fresh()
     total = len(onduty_cache)
     if total == 0:
-        return "目前 On-duty 沒有任何 keyword。", inline_keyboard(
-            [[("⬅️ 返回主選單", "menu:main")]]
-        )
+        return "目前 On-duty 沒有任何 keyword。", inline_keyboard([[("⬅️ 返回主選單", "menu:main")]])
 
     max_page = max(0, (total - 1) // page_size)
     page = max(0, min(page, max_page))
@@ -507,9 +467,7 @@ async def upload_tg_photo(msg, name: str) -> str:
 
 # ================= 3. 指令 =================
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await send_msg(
-        context, update.effective_chat.id, HELP_TEXT, reply_markup=get_start_keyboard()
-    )
+    await send_msg(context, update.effective_chat.id, HELP_TEXT, reply_markup=get_start_keyboard())
 
 
 async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -522,9 +480,7 @@ async def refresh_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     uid = update.effective_chat.id
     ensure_cache_fresh(force=True)
     await send_msg(
-        context,
-        uid,
-        f"🔄 已同步：Supplier {len(supplier_cache)} 筆 / On-duty {len(onduty_cache)} 筆",
+        context, uid, f"🔄 已同步：Supplier {len(supplier_cache)} 筆 / On-duty {len(onduty_cache)} 筆"
     )
 
 
@@ -590,10 +546,7 @@ async def execute_supplier_edit_by_row(
             "old_pid": extract_public_id_from_url(str(row.get("image_url", "")).strip()),
         }
         await send_msg(
-            context,
-            uid,
-            f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：",
-            reply_markup=cancel_btn(),
+            context, uid, f"📷 請傳送 <b>{html.escape(sup_name)}</b> 的新圖片：", reply_markup=cancel_btn()
         )
 
 
@@ -611,14 +564,8 @@ async def start_supplier_edit_lookup(
     rows = [
         [(f"🎮 {str(r.get('supplier', '')).strip()[:22]}", f"sup_edit_pick:{action}:{pos}")]
         for pos, r in matches[:8]
-    ]
-    rows.append([("⛔ 終止流程", "cancel_flow")])
-    await send_msg(
-        context,
-        uid,
-        "找到多筆相近遊戲商，請選擇要操作哪一筆：",
-        reply_markup=inline_keyboard(rows),
-    )
+    ] + [[("⛔ 終止流程", "cancel_flow")]]
+    await send_msg(context, uid, "找到多筆相近遊戲商，請選擇要操作哪一筆：", reply_markup=inline_keyboard(rows))
 
 
 def make_supplier_cmd(action: str):
@@ -669,7 +616,10 @@ async def duty_edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         user_state[uid] = {"flow": "onduty", "action": "edit", "step": "keyword"}
         await send_msg(context, uid, "✏️ 請輸入要編輯內容的值班常用語關鍵字：\n（有支援模糊搜尋。）", reply_markup=cancel_btn())
         return
-    await start_duty_edit_lookup(context, uid, kw)
+    await start_duty_lookup(
+        context, uid, kw, "edit", "edit_pick", "✏️",
+        "找到多筆相近關鍵字，請選擇要編輯內容哪一筆：", prompt_duty_edit_by_row,
+    )
 
 
 async def duty_editkw_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -679,7 +629,10 @@ async def duty_editkw_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         user_state[uid] = {"flow": "onduty", "action": "editkw", "step": "keyword"}
         await send_msg(context, uid, "🏷️ 請輸入要修改關鍵字的值班常用語關鍵字：\n（有支援模糊搜尋。）", reply_markup=cancel_btn())
         return
-    await start_duty_editkw_lookup(context, uid, kw)
+    await start_duty_lookup(
+        context, uid, kw, "editkw", "editkw_pick", "🏷️",
+        "找到多筆相近關鍵字，請選擇要修改哪一筆：", prompt_duty_editkw_by_row,
+    )
 
 
 async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -693,8 +646,7 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not row:
         await send_msg(context, uid, f"❌ 找不到關鍵字「{html.escape(kw)}」")
         return
-    row_idx = int(row["_row"])
-    ok, err = run_sheet_op("刪除值班常用語", lambda: onduty_sheet.delete_rows(row_idx))
+    ok, err = run_sheet_op("刪除值班常用語", lambda: onduty_sheet.delete_rows(int(row["_row"])))
     if not ok:
         await send_msg(context, uid, err, reply_markup=cancel_btn())
         return
@@ -704,14 +656,21 @@ async def duty_del_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 # ================= 4. Callback 與訊息分流 =================
-async def handle_callback_cache_item(
-    context: ContextTypes.DEFAULT_TYPE, uid: int, data: str, prefix: str, cache: list[dict], sender
+async def pick_cached_row(
+    context: ContextTypes.DEFAULT_TYPE,
+    uid: int,
+    data: str,
+    prefix: str,
+    cache: list[dict],
+    err_text: str,
+    on_row,
+    with_cancel: bool = False,
 ) -> None:
     try:
         row = cache[int(data.removeprefix(prefix))]
-        await sender(context, uid, row)
+        await on_row(row)
     except Exception:
-        await send_msg(context, uid, "❌ 找不到該筆資料，請重新查詢。")
+        await send_msg(context, uid, err_text, reply_markup=cancel_btn() if with_cancel else None)
 
 
 async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -733,9 +692,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         await send_msg(context, uid, "請選擇 On-duty 操作：", reply_markup=get_onduty_menu_keyboard())
     elif data == "menu:supplier":
         user_state.pop(uid, None)
-        await send_msg(
-            context, uid, "請選擇 Supplier 進階管理：", reply_markup=get_supplier_menu_keyboard()
-        )
+        await send_msg(context, uid, "請選擇 Supplier 進階管理：", reply_markup=get_supplier_menu_keyboard())
     elif data.startswith("duty_list:"):
         text, markup = build_duty_list_markup(page=int(data.removeprefix("duty_list:")))
         try:
@@ -747,41 +704,36 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         user_state[uid] = {"flow": flow, "action": action, "step": step}
         await send_msg(context, uid, prompt, reply_markup=cancel_btn())
     elif data.startswith("edit_pick:"):
-        try:
-            row = onduty_cache[int(data.removeprefix("edit_pick:"))]
-            state = user_state.setdefault(uid, {"flow": "onduty", "action": "edit"})
-            await prompt_duty_edit_by_row(context, uid, state, row)
-        except Exception:
-            await send_msg(
-                context, uid, "❌ 找不到該筆關鍵字，請重新操作。", reply_markup=cancel_btn()
-            )
+        st = user_state.setdefault(uid, {"flow": "onduty", "action": "edit"})
+        await pick_cached_row(
+            context, uid, data, "edit_pick:", onduty_cache,
+            "❌ 找不到該筆關鍵字，請重新操作。",
+            lambda r: prompt_duty_edit_by_row(context, uid, st, r), True,
+        )
     elif data.startswith("editkw_pick:"):
-        try:
-            row = onduty_cache[int(data.removeprefix("editkw_pick:"))]
-            state = user_state.setdefault(uid, {"flow": "onduty", "action": "editkw"})
-            await prompt_duty_editkw_by_row(context, uid, state, row)
-        except Exception:
-            await send_msg(
-                context, uid, "❌ 找不到該筆關鍵字，請重新操作。", reply_markup=cancel_btn()
-            )
+        st = user_state.setdefault(uid, {"flow": "onduty", "action": "editkw"})
+        await pick_cached_row(
+            context, uid, data, "editkw_pick:", onduty_cache,
+            "❌ 找不到該筆關鍵字，請重新操作。",
+            lambda r: prompt_duty_editkw_by_row(context, uid, st, r), True,
+        )
     elif data.startswith("sup_edit_pick:"):
         try:
             _, action, pos_str = data.split(":", 2)
-            row = supplier_cache[int(pos_str)]
-            await execute_supplier_edit_by_row(context, uid, action, row)
+            await execute_supplier_edit_by_row(context, uid, action, supplier_cache[int(pos_str)])
         except Exception:
-            await send_msg(
-                context, uid, "❌ 找不到該筆遊戲商，請重新操作。", reply_markup=cancel_btn()
-            )
+            await send_msg(context, uid, "❌ 找不到該筆遊戲商，請重新操作。", reply_markup=cancel_btn())
     elif data.startswith("duty:"):
-        try:
-            pos = int(data.removeprefix("duty:"))
-            await send_onduty_row(context, uid, onduty_cache[pos])
-        except Exception:
-            await send_msg(context, uid, "❌ 找不到該筆資料，請重新查詢。")
+        await pick_cached_row(
+            context, uid, data, "duty:", onduty_cache,
+            "❌ 找不到該筆資料，請重新查詢。",
+            lambda r: send_onduty_row(context, uid, r),
+        )
     elif data.startswith("sup:"):
-        await handle_callback_cache_item(
-            context, uid, data, "sup:", supplier_cache, reply_supplier_row
+        await pick_cached_row(
+            context, uid, data, "sup:", supplier_cache,
+            "❌ 找不到該筆資料，請重新查詢。",
+            lambda r: reply_supplier_row(context, uid, r),
         )
 
 
@@ -804,8 +756,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     return
                 state.update({"keyword": text, "step": "content"})
                 await send_msg(
-                    context,
-                    uid,
+                    context, uid,
                     "✍️ 請輸入值班常用語內容：\n（要區分段落請空一行，不空行會將多句合併為同一段落。）",
                     reply_markup=cancel_btn(),
                 )
@@ -818,63 +769,53 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
-                await finish_flow(
-                    context, uid, f"✅ 已新增值班常用語：\n<b>{html.escape(state['keyword'])}</b>"
-                )
+                await finish_flow(context, uid, f"✅ 已新增值班常用語：\n<b>{html.escape(state['keyword'])}</b>")
                 return
             if action == "edit" and step == "keyword":
-                await start_duty_edit_lookup(context, uid, text, state)
+                await start_duty_lookup(
+                    context, uid, text, "edit", "edit_pick", "✏️",
+                    "找到多筆相近關鍵字，請選擇要編輯內容哪一筆：", prompt_duty_edit_by_row, state,
+                )
                 return
             if action == "edit" and step == "content":
                 if not text:
                     await send_msg(context, uid, "❌ 內容不可為空：", reply_markup=cancel_btn())
                     return
-                ok, err = run_sheet_op(
-                    "更新值班常用語內容", lambda: onduty_sheet.update_cell(state["row_idx"], 2, text)
-                )
+                ok, err = run_sheet_op("更新值班常用語內容", lambda: onduty_sheet.update_cell(state["row_idx"], 2, text))
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
-                await finish_flow(
-                    context, uid, f"✅ 已更新值班常用語內容。"
-                )
+                await finish_flow(context, uid, "✅ 已更新值班常用語內容。")
                 return
             if action == "editkw" and step == "keyword":
-                await start_duty_editkw_lookup(context, uid, text, state)
+                await start_duty_lookup(
+                    context, uid, text, "editkw", "editkw_pick", "🏷️",
+                    "找到多筆相近關鍵字，請選擇要修改哪一筆：", prompt_duty_editkw_by_row, state,
+                )
                 return
             if action == "editkw" and step == "keyword_new":
                 if not text:
                     await send_msg(context, uid, "❌ 新關鍵字不可為空：", reply_markup=cancel_btn())
                     return
-                ok, err = run_sheet_op(
-                    "更新值班常用語關鍵字", lambda: onduty_sheet.update_cell(state["row_idx"], 1, text)
-                )
+                ok, err = run_sheet_op("更新值班常用語關鍵字", lambda: onduty_sheet.update_cell(state["row_idx"], 1, text))
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
                 await finish_flow(
-                    context,
-                    uid,
+                    context, uid,
                     f"✅ 已將值班常用語關鍵字從：\n<code>{html.escape(state['keyword'])}</code> \n\n➡️修改為：\n<b>{html.escape(text)}</b>",
                 )
                 return
             if action == "del" and step == "keyword":
                 _, row = find_onduty(text)
                 if not row:
-                    await send_msg(
-                        context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn()
-                    )
+                    await send_msg(context, uid, f"❌ 找不到「{html.escape(text)}」", reply_markup=cancel_btn())
                     return
-                row_idx = int(row["_row"])
-                ok, err = run_sheet_op("刪除值班常用語", lambda: onduty_sheet.delete_rows(row_idx))
+                ok, err = run_sheet_op("刪除值班常用語", lambda: onduty_sheet.delete_rows(int(row["_row"])))
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
-                await finish_flow(
-                    context,
-                    uid,
-                    f"🗑️ 已刪除值班常用語：\n<b>{html.escape(str(row.get('keyword', text)))}</b>",
-                )
+                await finish_flow(context, uid, f"🗑️ 已刪除值班常用語：\n<b>{html.escape(str(row.get('keyword', text)))}</b>")
                 return
 
         if flow == "supplier":
@@ -900,21 +841,16 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     await send_msg(context, uid, "❌ 上傳圖片失敗，請重傳：", reply_markup=cancel_btn())
                     return
                 state.update({"image_url": image_url, "step": "info"})
-                await send_msg(
-                    context, uid, "📝 請輸入備註（無備註請輸入「無」）：", reply_markup=cancel_btn()
-                )
+                await send_msg(context, uid, "📝 請輸入備註（無備註請輸入「無」）：", reply_markup=cancel_btn())
                 return
             if action == "add" and step == "info":
                 ok, err = run_sheet_op(
-                    "新增遊戲商",
-                    lambda: supplier_sheet.append_row([state["name"], state["image_url"], text or "無"]),
+                    "新增遊戲商", lambda: supplier_sheet.append_row([state["name"], state["image_url"], text or "無"])
                 )
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
-                await finish_flow(
-                    context, uid, f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>"
-                )
+                await finish_flow(context, uid, f"✅ 已新增遊戲商：<b>{html.escape(state['name'])}</b>")
                 return
             if action == "del":
                 await start_supplier_edit_lookup(context, uid, "delete", text)
@@ -926,19 +862,14 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 if not text:
                     await send_msg(context, uid, "❌ 新名稱不可為空：", reply_markup=cancel_btn())
                     return
-                ok, err = run_sheet_op(
-                    "更新遊戲商名稱", lambda: supplier_sheet.update_cell(state["row_idx"], 1, text)
-                )
+                ok, err = run_sheet_op("更新遊戲商名稱", lambda: supplier_sheet.update_cell(state["row_idx"], 1, text))
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
                 await finish_flow(context, uid, f"✅ 已更新名稱為：\n<b>{html.escape(text)}</b>")
                 return
             if action == "editinfo":
-                ok, err = run_sheet_op(
-                    "更新遊戲商備註",
-                    lambda: supplier_sheet.update_cell(state["row_idx"], 3, text or "無"),
-                )
+                ok, err = run_sheet_op("更新遊戲商備註", lambda: supplier_sheet.update_cell(state["row_idx"], 3, text or "無"))
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
@@ -954,9 +885,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     print(f"❌ 上傳新圖片失敗: {e}")
                     await send_msg(context, uid, "❌ 上傳新圖片失敗，請重傳：", reply_markup=cancel_btn())
                     return
-                ok, err = run_sheet_op(
-                    "更新遊戲商圖片", lambda: supplier_sheet.update_cell(state["row_idx"], 2, url)
-                )
+                ok, err = run_sheet_op("更新遊戲商圖片", lambda: supplier_sheet.update_cell(state["row_idx"], 2, url))
                 if not ok:
                     await send_msg(context, uid, err, reply_markup=cancel_btn())
                     return
@@ -971,26 +900,21 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     sup_hits = rank_matches(supplier_cache, "supplier", text)
 
     if len(duty_hits) == 1 and not sup_hits:
-        _, row = duty_hits[0]
-        await send_onduty_row(context, uid, row)
+        await send_onduty_row(context, uid, duty_hits[0][1])
         return
     if len(sup_hits) == 1 and not duty_hits:
         await reply_supplier_row(context, uid, sup_hits[0][1])
         return
     if duty_hits or sup_hits:
         rows = [
-            [(f"📝 {str(r.get('keyword', '')).strip()[:22]}", f"duty:{pos}")]
-            for pos, r in duty_hits[:8]
+            [(f"📝 {str(r.get('keyword', '')).strip()[:22]}", f"duty:{pos}")] for pos, r in duty_hits[:8]
         ] + [
-            [(f"🎮 {str(r.get('supplier', '')).strip()[:22]}", f"sup:{pos}")]
-            for pos, r in sup_hits[:8]
+            [(f"🎮 {str(r.get('supplier', '')).strip()[:22]}", f"sup:{pos}")] for pos, r in sup_hits[:8]
         ]
         await send_msg(context, uid, "找到多筆相近資料，請選擇：", reply_markup=inline_keyboard(rows))
         return
 
-    await send_msg(
-        context, uid, f"❌ 找不到「{html.escape(text)}」（Supplier 與 On-duty 皆無符合）"
-    )
+    await send_msg(context, uid, f"❌ 找不到「{html.escape(text)}」（Supplier 與 On-duty 皆無符合）")
 
 
 # ================= 5. Webhook 啟動 =================
@@ -1004,13 +928,13 @@ async def main() -> None:
         CommandHandler("refresh", refresh_cmd),
         CommandHandler("duty_list", duty_list_cmd),
         CommandHandler("add", add_cmd),
-        CommandHandler("delete", delete_cmd),
         CommandHandler("editname", editname_cmd),
-        CommandHandler("editinfo", editinfo_cmd),
         CommandHandler("editphoto", editphoto_cmd),
+        CommandHandler("editinfo", editinfo_cmd),
+        CommandHandler("delete", delete_cmd),
         CommandHandler("duty_add", duty_add_cmd),
-        CommandHandler("duty_edit", duty_edit_cmd),
         CommandHandler("duty_editkw", duty_editkw_cmd),
+        CommandHandler("duty_edit", duty_edit_cmd),
         CommandHandler("duty_del", duty_del_cmd),
         CallbackQueryHandler(callback_handler),
         MessageHandler(filters.ALL & ~filters.COMMAND, handle_all),
