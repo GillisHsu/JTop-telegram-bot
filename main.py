@@ -122,9 +122,9 @@ FLOW_BUTTON_ROUTES = {
     "flow:sup_editname": ("supplier", "editname_pick", "name", "✏️ 請輸入要修改名稱的遊戲商名稱："),
     "flow:sup_editinfo": ("supplier", "editinfo_pick", "name", "📝 請輸入要修改備註的遊戲商名稱："),
     "flow:sup_editphoto": ("supplier", "editphoto_pick", "name", "🖼️ 請輸入要更換圖片的遊戲商名稱："),
-    "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的常用語關鍵字："),
+    "flow:duty_add": ("onduty", "add", "keyword", "✍️ 請輸入要新增的常用語關鍵字（可多行不必區隔段落，支援模糊搜尋，但清單按鈕上會截斷文字）："),
     "flow:duty_edit": ("onduty", "edit", "keyword", "✏️ 請輸入要修改內容的常用語關鍵字："),
-    "flow:duty_editkw": ("onduty", "editkw", "keyword", "🏷️ 請輸入要修改關鍵字的常用語關鍵字："),
+    "flow:duty_editkw": ("onduty", "editkw", "keyword", "🏷️ 請輸入要修改關鍵字的常用語關鍵字（有支援模糊搜尋）："),
     "flow:duty_del": ("onduty", "del", "keyword", "🗑️ 請輸入要刪除的常用語關鍵字："),
 }
 
@@ -219,13 +219,6 @@ def ensure_cache_fresh(force: bool = False) -> None:
         refresh_cache()
 
 
-def find_cached_row_by_row_idx(cache: list[dict], row_idx: int) -> dict | None:
-    for r in cache:
-        if int(r.get("_row", -1)) == row_idx:
-            return r
-    return None
-
-
 def rank_matches(cache: list[dict], field: str, query: str):
     ensure_cache_fresh()
     target = str(query).strip().lower()
@@ -281,15 +274,15 @@ def build_duty_edit_prompt(real_kw: str, content: str) -> str:
     return (
         f"正在編輯 <b>{html.escape(real_kw)}</b>\n"
         f"原內容（如需保留，請複製貼上）：\n\n{format_editable_block(content)}\n\n"
-        f"✍️ 請輸入新內容，會覆蓋掉原內容（要區隔段落請空一行，不空行會將多句合併為同一段落）："
+        f"✍️ 請輸入新內容，會覆蓋掉原內容：\n（要區隔段落請空一行，不空行會將多句合併為同一段落。）"
     )
 
 
 def build_duty_editkw_prompt(real_kw: str) -> str:
     return (
-        f"正在修改關鍵字\n"
-        f"原關鍵字（如需保留，請複製貼上）：\n\n{format_editable_block(real_kw)}\n\n"
-        f"✍️ 請輸入新關鍵字，會覆蓋原關鍵字（可多行不必區隔段落，支援模糊搜尋，但清單按鈕上會截斷文字）："
+        f"正在修改關鍵字\n\n"
+        f"原關鍵字（如需保留，請複製貼上）：\n\n{format_editable_block(real_kw)}\n"
+        f"✍️ 請輸入新關鍵字，會覆蓋原關鍵字：\n（可多行不必區隔段落，會支援模糊搜尋，但清單按鈕上會截斷文字。）"
     )
 
 
@@ -319,15 +312,6 @@ def cancel_btn() -> InlineKeyboardMarkup:
     return inline_keyboard([[("⛔ 終止流程", "cancel_flow")]])
 
 
-def plain_resend_keyboard(callback_data: str) -> InlineKeyboardMarkup:
-    return inline_keyboard(
-        [
-            [("📋 純文字重送", callback_data)],
-            [("⛔ 終止流程", "cancel_flow")],
-        ]
-    )
-
-
 async def prompt_duty_edit_by_row(
     context: ContextTypes.DEFAULT_TYPE, uid: int, state: dict, row: dict
 ) -> None:
@@ -338,7 +322,7 @@ async def prompt_duty_edit_by_row(
         context,
         uid,
         build_duty_edit_prompt(real_kw, str(row.get("content", ""))),
-        reply_markup=plain_resend_keyboard(f"edit_plain:{row_idx}"),
+        reply_markup=cancel_btn(),
     )
 
 
@@ -380,7 +364,7 @@ async def prompt_duty_editkw_by_row(
         context,
         uid,
         build_duty_editkw_prompt(real_kw),
-        reply_markup=plain_resend_keyboard(f"editkw_plain:{row_idx}"),
+        reply_markup=cancel_btn(),
     )
 
 
@@ -416,18 +400,13 @@ async def send_onduty_row(
     context: ContextTypes.DEFAULT_TYPE,
     uid: int,
     row: dict,
-    pos: int | None = None,
 ) -> None:
     kw = str(row.get("keyword", "")).strip()
     content = str(row.get("content", ""))
-    markup = None
-    if pos is not None:
-        markup = inline_keyboard([[("📋 純文字重送", f"duty_plain:{pos}")]])
     await send_msg(
         context,
         uid,
-        f"📋 <b>{html.escape(kw)}</b>（點擊單行可複製）\n\n{format_copyable_lines(content)}",
-        reply_markup=markup,
+        f"📋 <b>{html.escape(kw)}</b>（點擊單行可複製，大區塊複製需自行轉為純文字）\n\n{format_copyable_lines(content)}",
     )
 
 
@@ -601,7 +580,7 @@ async def start_supplier_edit(
             context,
             uid,
             build_sup_editname_prompt(sup_name),
-            reply_markup=plain_resend_keyboard(f"sup_name_plain:{row_idx}"),
+            reply_markup=cancel_btn(),
         )
     elif action == "editinfo":
         old_info = str(row.get("info", "") or "無")
@@ -610,7 +589,7 @@ async def start_supplier_edit(
             context,
             uid,
             build_sup_editinfo_prompt(sup_name, old_info),
-            reply_markup=plain_resend_keyboard(f"sup_info_plain:{row_idx}"),
+            reply_markup=cancel_btn(),
         )
     else:
         user_state[uid] = {
@@ -721,25 +700,6 @@ async def handle_callback_cache_item(
         await send_msg(context, uid, "❌ 找不到該筆資料，請重新查詢。")
 
 
-async def send_plain_by_row_idx(
-    context: ContextTypes.DEFAULT_TYPE,
-    uid: int,
-    row_idx: int,
-    cache: list[dict],
-    field: str,
-    worksheet,
-    col_idx: int,
-    title: str,
-) -> None:
-    cached = find_cached_row_by_row_idx(cache, row_idx)
-    if cached is not None:
-        raw = str(cached.get(field, "") or "")
-    else:
-        raw = str(worksheet.cell(row_idx, col_idx).value or "")
-    text = raw.replace("\r\n", "\n").strip() or "（無內容）"
-    await context.bot.send_message(chat_id=uid, text=f"{title}\n\n{text}")
-
-
 async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
@@ -790,53 +750,10 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             await send_msg(
                 context, uid, "❌ 找不到該筆關鍵字，請重新操作。", reply_markup=cancel_btn()
             )
-    elif data.startswith("editkw_plain:"):
-        try:
-            row_idx = int(data.removeprefix("editkw_plain:"))
-            await send_plain_by_row_idx(
-                context, uid, row_idx, onduty_cache, "keyword", onduty_sheet, 1, "🏷️ 原關鍵字（純文字）"
-            )
-        except Exception:
-            await send_msg(context, uid, "❌ 找不到原關鍵字，請重新操作。", reply_markup=cancel_btn())
-    elif data.startswith("edit_plain:"):
-        try:
-            row_idx = int(data.removeprefix("edit_plain:"))
-            await send_plain_by_row_idx(
-                context, uid, row_idx, onduty_cache, "content", onduty_sheet, 2, "📄 原內容（純文字）"
-            )
-        except Exception:
-            await send_msg(context, uid, "❌ 找不到原內容，請重新操作。", reply_markup=cancel_btn())
-    elif data.startswith("sup_name_plain:"):
-        try:
-            row_idx = int(data.removeprefix("sup_name_plain:"))
-            await send_plain_by_row_idx(
-                context, uid, row_idx, supplier_cache, "supplier", supplier_sheet, 1, "✏️ 原名稱（純文字）"
-            )
-        except Exception:
-            await send_msg(context, uid, "❌ 找不到原名稱，請重新操作。", reply_markup=cancel_btn())
-    elif data.startswith("sup_info_plain:"):
-        try:
-            row_idx = int(data.removeprefix("sup_info_plain:"))
-            await send_plain_by_row_idx(
-                context, uid, row_idx, supplier_cache, "info", supplier_sheet, 3, "📝 原備註（純文字）"
-            )
-        except Exception:
-            await send_msg(context, uid, "❌ 找不到原備註，請重新操作。", reply_markup=cancel_btn())
-    elif data.startswith("duty_plain:"):
-        try:
-            row = onduty_cache[int(data.removeprefix("duty_plain:"))]
-            kw = str(row.get("keyword", "")).strip()
-            content = str(row.get("content", "")).replace("\r\n", "\n").strip() or "（無內容）"
-            await context.bot.send_message(
-                chat_id=uid,
-                text=f"📋 {kw}（純文字）\n\n{content}",
-            )
-        except Exception:
-            await send_msg(context, uid, "❌ 快取已更新或找不到該筆資料，請重新查詢。")
     elif data.startswith("duty:"):
         try:
             pos = int(data.removeprefix("duty:"))
-            await send_onduty_row(context, uid, onduty_cache[pos], pos=pos)
+            await send_onduty_row(context, uid, onduty_cache[pos])
         except Exception:
             await send_msg(context, uid, "❌ 找不到該筆資料，請重新查詢。")
     elif data.startswith("sup:"):
@@ -1031,8 +948,8 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     sup_hits = rank_matches(supplier_cache, "supplier", text)
 
     if len(duty_hits) == 1 and not sup_hits:
-        pos, row = duty_hits[0]
-        await send_onduty_row(context, uid, row, pos=pos)
+        _, row = duty_hits[0]
+        await send_onduty_row(context, uid, row)
         return
     if len(sup_hits) == 1 and not duty_hits:
         await reply_supplier_row(context, uid, sup_hits[0][1])
