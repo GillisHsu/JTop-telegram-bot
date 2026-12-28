@@ -370,7 +370,7 @@ async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dic
     await send_msg(
         context,
         uid,
-        f"📋值班常用語：\n<b>{html.escape(kw)}</b>\n\n（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
+        f"📋值班常用語關鍵字：\n<b>{html.escape(kw)}</b>\n\n📋值班常用語內容：\n（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
     )
 
 
