@@ -81,7 +81,7 @@ BOT_COMMANDS = [
 
 HELP_TEXT = (
     "<b>📖 機器人使用說明書</b>\n"
-    "點擊按鈕或輸入指令：<b>不帶參數</b>開啟引導；<b>帶參數</b>跳過第一步。\n"
+    "點擊按鈕，或輸入指令：<b>不帶參數</b>開啟引導；<b>帶參數</b>跳過第一步。\n"
     "範例：<code>/editinfo PG</code>、<code>/duty_edit 風控</code>\n\n"
     "<b>📌 通用指令</b>\n"
     "/start - 顯示此說明與主選單\n"
@@ -96,11 +96,11 @@ HELP_TEXT = (
     "/delete [名稱] - 刪除遊戲商\n\n"
     "<b>📝 值班常用語（On-duty）</b>\n"
     "[直接輸入關鍵字] - 支援模糊搜尋\n"
-    "/duty_list - 列出常用語關鍵字清單，點選按鈕帶出內容\n"
+    "/duty_list - 列出常用語關鍵字清單\n"
     "/duty_add [關鍵字] - 新增常用語（關鍵字 → 內容）\n"
     "/duty_editkw [關鍵字] - 修改常用語關鍵字\n"
     "/duty_edit [關鍵字] - 修改常用語內容\n"
-    "/duty_del [關鍵字] - 刪除值班常用語"
+    "/duty_del [關鍵字] - 刪除常用語"
 )
 
 SUPPLIER_PICK_PROMPTS = {
@@ -273,7 +273,7 @@ def format_editable_block(content: str) -> str:
 
 def build_duty_edit_prompt(real_kw: str, content: str) -> str:
     return (
-        f"正在編輯\n <b>{html.escape(real_kw)}</b>\n\n"
+        f"正在修改的值班常用語：\n<b>{html.escape(real_kw)}</b>\n\n"
         f"原內容（如需保留，請複製貼上）：{format_editable_block(content)}\n\n"
         f"✍️ 請輸入新內容，會覆蓋掉原內容：\n（要區分段落請空一行，不空行會將多句合併為同一段落。）"
     )
@@ -281,7 +281,7 @@ def build_duty_edit_prompt(real_kw: str, content: str) -> str:
 
 def build_duty_editkw_prompt(real_kw: str) -> str:
     return (
-        f"正在修改關鍵字\n\n"
+        f"正在修改值班常用語的關鍵字。\n\n"
         f"原關鍵字（如需保留，請複製貼上）：{format_editable_block(real_kw)}\n\n"
         f"✍️ 請輸入新關鍵字，會覆蓋原關鍵字：\n（可多行，會支援模糊搜尋，但常用語清單按鈕上會截斷文字。）"
     )
@@ -370,13 +370,13 @@ async def send_onduty_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dic
     await send_msg(
         context,
         uid,
-        f"📋值班常用語：\n<b>{html.escape(kw)}</b>\n（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
+        f"📋值班常用語：\n<b>{html.escape(kw)}</b>\n\n（點擊單行可直接複製為純文字，大區塊複製需自行轉為純文字。）\n\n{format_copyable_lines(content)}",
     )
 
 
 async def reply_supplier_row(context: ContextTypes.DEFAULT_TYPE, uid: int, row: dict) -> None:
     caption = (
-        f"🎮<b>{html.escape(str(row.get('supplier', '')))}</b>\n"
+        f"🎮 <b>{html.escape(str(row.get('supplier', '')))}</b>\n\n"
         f"備註：\n{html.escape(str(row.get('info', '') or '無'))}"
     )
     url = str(row.get("image_url", "")).strip()
@@ -803,7 +803,7 @@ async def handle_all(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                     return
                 await finish_flow(
                     context, uid,
-                    f"✅ 已將值班常用語關鍵字從：\n<code>{html.escape(state['keyword'])}</code> \n\n➡️修改為：\n<b>{html.escape(text)}</b>",
+                    f"✅ 已將值班常用語關鍵字從：\n{html.escape(state['keyword'])}\n\n➡️修改為：\n<b>{html.escape(text)}</b>",
                 )
                 return
             if action == "del" and step == "keyword":
